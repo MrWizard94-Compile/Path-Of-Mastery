@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Send, Trash2 } from 'lucide-react';
-import type { AiProviderInfo, BuildMetrics, ChatMessage, Poe2Build } from '../types/poe2';
+import { AlertTriangle, Bot, CheckCircle2, Lock, Send, Trash2 } from 'lucide-react';
+import type {
+  AiProviderInfo,
+  BuildMetrics,
+  CalculationOptions,
+  ChatMessage,
+  Poe2Build,
+} from '../types/poe2';
 import { generateBuiltInChatInWorker } from '../engine/workerClient';
+import { safeStorage } from '../lib/safeStorage';
 import { RichText } from './RichText';
 
 interface AiAdvisorViewProps {
   build: Poe2Build;
   metrics: BuildMetrics;
+  calcOptions: CalculationOptions;
   providers: AiProviderInfo[];
   selectedProvider: AiProviderInfo['id'];
   onSelectProvider: (id: AiProviderInfo['id']) => void;
@@ -22,6 +30,7 @@ const QUICK_PROMPTS = [
 export function AiAdvisorView({
   build,
   metrics,
+  calcOptions,
   providers,
   selectedProvider,
   onSelectProvider,
@@ -40,7 +49,7 @@ export function AiAdvisorView({
   useEffect(() => {
     setLoadingHistory(true);
     try {
-      const saved = window.localStorage.getItem(storageKey);
+      const saved = safeStorage.getItem(storageKey);
       const parsed = saved ? (JSON.parse(saved) as ChatMessage[]) : [];
       setMessages(Array.isArray(parsed) ? parsed : []);
     } catch {
@@ -59,11 +68,7 @@ export function AiAdvisorView({
   const persistMessages = (next: ChatMessage[]) => {
     const trimmedList = next.slice(-40);
     setMessages(trimmedList);
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(trimmedList));
-    } catch {
-      // ignore quota errors
-    }
+    safeStorage.setItem(storageKey, JSON.stringify(trimmedList));
   };
 
   const sendMessage = async (textToSend: string) => {
@@ -87,7 +92,7 @@ export function AiAdvisorView({
       let providerUsed = 'Path Of Mastery Built-in Theorycraft Engine (Client Worker)';
 
       if (selectedProvider === 'built-in') {
-        replyContent = await generateBuiltInChatInWorker(build, trimmed);
+        replyContent = await generateBuiltInChatInWorker(build, trimmed, calcOptions);
       } else {
         try {
           const resp = await fetch('/api/ai/chat-external', {
@@ -113,7 +118,7 @@ export function AiAdvisorView({
           providerUsed = data.providerUsed || selectedProvider;
         } catch {
           replyContent =
-            (await generateBuiltInChatInWorker(build, trimmed)) +
+            (await generateBuiltInChatInWorker(build, trimmed, calcOptions)) +
             '\n\n*(Selected external AI provider did not respond; answered client-side with the Built-in PoE 2 Theorycraft Engine.)*';
         }
       }
@@ -127,11 +132,7 @@ export function AiAdvisorView({
       };
 
       const nextList = [...messages, userMsg, assistantMsg].slice(-40);
-      try {
-        window.localStorage.setItem(storageKey, JSON.stringify(nextList));
-      } catch {
-        // ignore quota errors
-      }
+      safeStorage.setItem(storageKey, JSON.stringify(nextList));
       if (activeBuildIdRef.current === build.id) {
         setMessages(nextList);
         setInput('');
@@ -165,16 +166,16 @@ export function AiAdvisorView({
           type="button"
           onClick={handleClearChat}
           disabled={messages.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-md border border-[#2D323E] bg-[#14161B] px-3 py-2 text-xs font-medium text-[#A8A297] hover:text-[#E6E2D8] disabled:opacity-40 whitespace-nowrap shrink-0"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#5C6275] bg-[#14161B] px-3.5 py-2 text-xs font-medium text-[#CFCBC1] hover:border-[#DFB46B] hover:text-[#F3EFE6] disabled:opacity-40 whitespace-nowrap shrink-0"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           Clear Thread
         </button>
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* Left: AI Subscription Providers Panel (Zero API Key Inputs in UI) */}
-        <aside className="rounded-lg border border-[#272B35] bg-[#14161B] p-5 xl:col-span-4">
+        <aside className="rounded-lg border border-[#343946] bg-[#14161B] p-5 xl:col-span-4">
           <h2 className="font-display text-base font-semibold text-[#F3EFE6]">AI Subscription Provider</h2>
           <p className="mt-1 text-xs text-[#969187]">
             Route analysis to your own AI subscription via server environment variables — zero vendor lock-in.
@@ -191,21 +192,30 @@ export function AiAdvisorView({
                   aria-checked={active}
                   disabled={!provider.configured}
                   onClick={() => onSelectProvider(provider.id)}
-                  className={`w-full rounded-md border px-3.5 py-3 text-left transition-colors ${
+                  className={`min-h-[52px] w-full rounded-md border px-3.5 py-3 text-left transition-colors ${
                     active
-                      ? 'border-[#C89B54] bg-[#1C1A15]'
+                      ? 'border-[#DFB46B] bg-[#1C1A15]'
                       : provider.configured
-                        ? 'border-[#272B35] bg-[#101217] hover:border-[#3E4352]'
-                        : 'border-[#20232C] bg-[#0F1115] opacity-65 cursor-not-allowed'
+                        ? 'border-[#5C6275] bg-[#101217] hover:border-[#DFB46B]'
+                        : 'border-[#2D323E] bg-[#0F1115] opacity-70 cursor-not-allowed'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-[#F3EFE6]">{provider.label}</span>
-                    <span className={`text-[11px] font-medium ${provider.configured ? 'text-[#5CC08C]' : 'text-[#8E897F]'}`}>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+                        provider.configured ? 'text-[#5CC08C]' : 'text-[#969187]'
+                      }`}
+                    >
+                      {provider.configured ? (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Lock className="h-3 w-3" aria-hidden="true" />
+                      )}
                       {provider.configured ? 'Ready' : 'Env Required'}
                     </span>
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-[#8E897F]">
+                  <div className="mt-0.5 font-mono text-[11px] text-[#969187]">
                     {provider.model} · {provider.envVarHint}
                   </div>
                 </button>
@@ -225,7 +235,7 @@ export function AiAdvisorView({
         </aside>
 
         {/* Right: Chat Thread + Quick Prompts */}
-        <section className="flex h-[560px] flex-col rounded-lg border border-[#272B35] bg-[#14161B] xl:col-span-8">
+        <section className="flex h-[560px] flex-col rounded-lg border border-[#343946] bg-[#14161B] xl:col-span-8">
           <div ref={scrollContainerRef} className="flex-1 space-y-4 overflow-y-auto p-5">
             {loadingHistory ? (
               <p className="text-sm text-[#8E897F]">Loading conversation...</p>
@@ -248,13 +258,13 @@ export function AiAdvisorView({
                   <div
                     className={`max-w-[88%] rounded-lg px-4 py-3 text-sm leading-relaxed ${
                       msg.role === 'user'
-                        ? 'bg-[#232018] text-[#F5E6C8] border border-[#3E3524]'
-                        : 'bg-[#101217] text-[#DFDBD2] border border-[#242832]'
+                        ? 'bg-[#232018] text-[#F5E6C8] border border-[#5C4E32]'
+                        : 'bg-[#101217] text-[#DFDBD2] border border-[#343946]'
                     }`}
                   >
                     <RichText text={msg.content} />
                   </div>
-                  <div className="mt-1 px-1 text-[11px] text-[#7D7970]">
+                  <div className="mt-1 px-1 text-[11px] text-[#8E897F]">
                     {msg.role === 'user' ? 'You' : msg.providerUsed || 'Advisor'}
                   </div>
                 </div>
@@ -271,7 +281,7 @@ export function AiAdvisorView({
                   type="button"
                   disabled={sending}
                   onClick={() => sendMessage(q)}
-                  className="rounded border border-[#2A2E3A] bg-[#181B22] px-2.5 py-1 text-xs text-[#C8C3B8] transition-colors hover:border-[#C89B54]/60 hover:text-[#F3EFE6] disabled:opacity-50"
+                  className="min-h-[38px] rounded border border-[#5C6275] bg-[#181B22] px-2.5 py-1 text-left text-xs text-[#D8D3C8] transition-colors hover:border-[#DFB46B] hover:text-[#F3EFE6] disabled:opacity-50"
                 >
                   {q}
                 </button>
@@ -288,7 +298,8 @@ export function AiAdvisorView({
             className="border-t border-[#272B35] p-4"
           >
             {error && (
-              <p role="alert" className="mb-2 text-xs font-medium text-[#E05A64]">
+              <p role="alert" className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[#F09199]">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {error}
               </p>
             )}
@@ -302,14 +313,14 @@ export function AiAdvisorView({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={`Ask about ${build.characterName}'s gear, tree, or PoE 2 mechanics...`}
-                className="flex-1 rounded-md border border-[#2D323E] bg-[#0D0E11] px-3.5 py-2.5 text-sm text-[#E6E2D8] placeholder-[#6B6E7A] focus:border-[#C89B54] focus:outline-none"
+                className="min-h-[44px] flex-1 rounded-md border border-[#5C6275] bg-[#0D0E11] px-3.5 py-2.5 text-sm text-[#E6E2D8] placeholder-[#7B7F8D] focus:border-[#DFB46B] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={sending}
-                className="inline-flex items-center gap-2 rounded-md bg-[#C89B54] px-4 py-2.5 text-sm font-semibold text-[#0D0E11] transition-colors hover:bg-[#DFB46B] disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-[#C89B54] px-4 py-2.5 text-sm font-semibold text-[#0D0E11] transition-colors hover:bg-[#DFB46B] disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                <Send className="h-4 w-4" />
+                <Send className="h-4 w-4" aria-hidden="true" />
                 {sending ? 'Thinking...' : 'Send'}
               </button>
             </div>
