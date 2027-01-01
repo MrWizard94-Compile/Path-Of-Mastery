@@ -61,7 +61,9 @@ export function writeStore(data: StoreData): void {
   cachedStore = data;
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(STORE_PATH, JSON.stringify(data, null, 2), 'utf8');
+    const tmpPath = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmpPath, STORE_PATH);
   } catch (err) {
     console.warn('Failed to persist store file:', err);
   }

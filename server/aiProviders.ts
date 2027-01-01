@@ -1,6 +1,35 @@
 import type { AiProviderInfo, BuildMetrics, ChatMessage, Poe2Build } from '../src/types/poe2.ts';
 
+export function validateProviderBaseUrl(rawUrl: string | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    // Block cloud instance metadata endpoints & IPv4/IPv6 link-local ranges
+    if (
+      host === 'metadata' ||
+      host === 'metadata.google.internal' ||
+      host.endsWith('.internal') ||
+      host.startsWith('169.254.') ||
+      host.startsWith('::ffff:169.254.') ||
+      host.startsWith('::ffff:a9fe:') ||
+      host === 'fd00:ec2::254' ||
+      host.startsWith('fe80:')
+    ) {
+      return null;
+    }
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
 export function listConfiguredAiProviders(): AiProviderInfo[] {
+  const validOllamaUrl = validateProviderBaseUrl(process.env['OLLAMA_BASE_URL']);
+  const validCustomUrl = validateProviderBaseUrl(process.env['CUSTOM_AI_BASE_URL']);
   const providers: AiProviderInfo[] = [
     {
       id: 'built-in',
@@ -34,7 +63,7 @@ export function listConfiguredAiProviders(): AiProviderInfo[] {
       id: 'ollama',
       label: 'Local Ollama',
       model: process.env['OLLAMA_MODEL'] || 'llama3.3',
-      configured: Boolean(process.env['OLLAMA_BASE_URL']),
+      configured: Boolean(validOllamaUrl),
       envVarHint: 'OLLAMA_BASE_URL',
     },
     {
@@ -42,7 +71,7 @@ export function listConfiguredAiProviders(): AiProviderInfo[] {
       label: 'Custom OpenAI-Compatible',
       model: process.env['CUSTOM_AI_MODEL'] || 'Not set',
       configured: Boolean(
-        process.env['CUSTOM_AI_BASE_URL'] &&
+        validCustomUrl &&
           process.env['CUSTOM_AI_API_KEY'] &&
           process.env['CUSTOM_AI_MODEL'],
       ),
@@ -53,20 +82,41 @@ export function listConfiguredAiProviders(): AiProviderInfo[] {
 }
 
 export function buildSystemPromptForPoe2(build: Poe2Build, metrics: BuildMetrics): string {
-  const gearSummary = build.items
-    .map((it) => `- ${it.slot}: ${it.name} (${it.baseType}, ${it.rarity}) | ${it.explicits.slice(0, 4).join('; ')}`)
+  const safeItems = Array.isArray(build?.items) ? build.items.slice(0, 20) : [];
+  const safeSkills = Array.isArray(build?.skills) ? build.skills.slice(0, 16) : [];
+  const safePassives = Array.isArray(build?.passiveNodes) ? build.passiveNodes.slice(0, 2500) : [];
+  const res = metrics?.resistances ?? { fire: 0, cold: 0, lightning: 0, chaos: 0 };
+  const weaknesses = Array.isArray(metrics?.weaknesses) ? metrics.weaknesses.slice(0, 10) : [];
+  const ps = build?.playstyle ?? {
+    archetype: 'One-Button Mapper',
+    contentFocus: 'Waystone T15+ Mapping',
+    budgetTier: 'Mid-Game (1–10 Div)',
+    bossingWeight: 50,
+    defenseWeight: 50,
+    comboTolerance: 50,
+    notes: '',
+  };
+
+  const gearSummary = safeItems
+    .map((it) => {
+      const mods = Array.isArray(it?.explicits) ? it.explicits.slice(0, 4).join('; ') : '';
+      return `- ${String(it?.slot || 'Slot')}: ${String(it?.name || 'Item')} (${String(it?.baseType || '')}, ${String(it?.rarity || 'Rare')}) | ${mods}`;
+    })
     .join('\n');
 
-  const skillSummary = build.skills
-    .map(
-      (sk) =>
-        `- ${sk.gemName} Lv.${sk.gemLevel} (${sk.category}, ${sk.weaponSet}${sk.spiritCost ? `, ${sk.spiritCost} Spirit` : ''}) -> Supports: ${sk.supports.map((s) => s.name).join(', ')}`,
-    )
+  const skillSummary = safeSkills
+    .map((sk) => {
+      const supports = Array.isArray(sk?.supports)
+        ? sk.supports.slice(0, 6).map((s) => String(s?.name || '')).filter(Boolean).join(', ')
+        : '';
+      return `- ${String(sk?.gemName || 'Skill')} Lv.${Number(sk?.gemLevel || 0)} (${String(sk?.category || 'Active')}, ${String(sk?.weaponSet || 'Both')}${sk?.spiritCost ? `, ${sk.spiritCost} Spirit` : ''}) -> Supports: ${supports}`;
+    })
     .join('\n');
 
-  const allocatedPassives = build.passiveNodes
-    .filter((n) => n.allocated)
-    .map((n) => `${n.name} (${n.weaponSet})`)
+  const allocatedPassives = safePassives
+    .filter((n) => n?.allocated)
+    .slice(0, 120)
+    .map((n) => `${String(n.name || '')} (${String(n.weaponSet || 'Shared')})`)
     .join(', ');
 
   return `You are an expert Path of Exile 2 (Patch 0.2.x / Dawn of the Hunt) build advisor inside Path Of Mastery.
@@ -77,19 +127,19 @@ CRITICAL RULES:
 - Be concise, structured, and concrete with exact item affixes, Rune/Soul Core sockets, and passive node names.
 
 ACTIVE CHARACTER:
-- Name: ${build.characterName} | Class: ${build.className} (${build.ascendancy}) | Level: ${build.level} | League: ${build.league}
-- Stats: Life ${metrics.life}, ES ${metrics.energyShield}, Mana ${metrics.mana}, EHP ${metrics.effectiveHp}, Est. DPS ${metrics.primaryDps > 0 ? metrics.primaryDps : 'Not reported'}
-- Spirit: ${metrics.spiritReserved}/${metrics.spiritTotal} (${metrics.spiritAvailable} available)
-- Resistances: Fire ${metrics.resistances.fire}%, Cold ${metrics.resistances.cold}%, Lightning ${metrics.resistances.lightning}%, Chaos ${metrics.resistances.chaos}%
-- Amulet Anoint: ${build.anointName || 'None'}
-- Weaknesses detected: ${metrics.weaknesses.join('; ') || 'None critical'}
+- Name: ${String(build?.characterName || 'Unknown')} | Class: ${String(build?.className || '')} (${String(build?.ascendancy || '')}) | Level: ${Number(build?.level || 0)} | League: ${String(build?.league || '')}
+- Stats: Life ${Number(metrics?.life || 0)}, ES ${Number(metrics?.energyShield || 0)}, Mana ${Number(metrics?.mana || 0)}, EHP ${Number(metrics?.effectiveHp || 0)}, Est. DPS ${Number(metrics?.primaryDps || 0) > 0 ? Number(metrics.primaryDps) : 'Not reported'}
+- Spirit: ${Number(metrics?.spiritReserved || 0)}/${Number(metrics?.spiritTotal || 0)} (${Number(metrics?.spiritAvailable || 0)} available)
+- Resistances: Fire ${Number(res.fire || 0)}%, Cold ${Number(res.cold || 0)}%, Lightning ${Number(res.lightning || 0)}%, Chaos ${Number(res.chaos || 0)}%
+- Amulet Anoint: ${String(build?.anointName || 'None')}
+- Weaknesses detected: ${weaknesses.join('; ') || 'None critical'}
 
 PLAYSTYLE PROFILE:
-- Archetype: ${build.playstyle.archetype}
-- Content Focus: ${build.playstyle.contentFocus}
-- Budget Tier: ${build.playstyle.budgetTier}
-- Weights: Bossing ${build.playstyle.bossingWeight}/100, Defense ${build.playstyle.defenseWeight}/100, Combo Tolerance ${build.playstyle.comboTolerance}/100
-- Player Notes: ${build.playstyle.notes}
+- Archetype: ${ps.archetype}
+- Content Focus: ${ps.contentFocus}
+- Budget Tier: ${ps.budgetTier}
+- Weights: Bossing ${Number(ps.bossingWeight ?? 50)}/100, Defense ${Number(ps.defenseWeight ?? 50)}/100, Combo Tolerance ${Number(ps.comboTolerance ?? 50)}/100
+- Player Notes: ${String(ps.notes || '').slice(0, 1000)}
 
 EQUIPPED GEAR:
 ${gearSummary}
@@ -190,14 +240,10 @@ export async function callExternalAiProvider(
     }
 
     if (providerId === 'ollama' && process.env['OLLAMA_BASE_URL']) {
-      const parsed = new URL(process.env['OLLAMA_BASE_URL']);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new Error('Invalid OLLAMA_BASE_URL protocol');
+      const baseUrl = validateProviderBaseUrl(process.env['OLLAMA_BASE_URL']);
+      if (!baseUrl) {
+        throw new Error('Blocked or invalid OLLAMA_BASE_URL endpoint');
       }
-      if (parsed.hostname === '169.254.169.254' || parsed.hostname === 'metadata.google.internal') {
-        throw new Error('Blocked metadata endpoint');
-      }
-      const baseUrl = parsed.toString().replace(/\/+$/, '');
       const model = process.env['OLLAMA_MODEL'] || 'llama3.3';
       const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
@@ -220,14 +266,10 @@ export async function callExternalAiProvider(
       process.env['CUSTOM_AI_API_KEY'] &&
       process.env['CUSTOM_AI_MODEL']
     ) {
-      const parsed = new URL(process.env['CUSTOM_AI_BASE_URL']);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw new Error('Invalid CUSTOM_AI_BASE_URL protocol');
+      const baseUrl = validateProviderBaseUrl(process.env['CUSTOM_AI_BASE_URL']);
+      if (!baseUrl) {
+        throw new Error('Blocked or invalid CUSTOM_AI_BASE_URL endpoint');
       }
-      if (parsed.hostname === '169.254.169.254' || parsed.hostname === 'metadata.google.internal') {
-        throw new Error('Blocked metadata endpoint');
-      }
-      const baseUrl = parsed.toString().replace(/\/+$/, '');
       const model = process.env['CUSTOM_AI_MODEL'];
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',

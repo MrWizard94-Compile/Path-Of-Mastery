@@ -53,6 +53,7 @@ export default function App() {
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<BuildMetrics | null>(null);
   const metricsSeqRef = useRef(0);
+  const clientOnlyIdsRef = useRef<Set<string>>(new Set());
 
   const [providers, setProviders] = useState<AiProviderInfo[]>([
     {
@@ -75,6 +76,7 @@ export default function App() {
       if (shareToken) {
         try {
           sharedBuild = await decodeBuildFromShareParam(shareToken);
+          clientOnlyIdsRef.current.add(sharedBuild.id);
           const cleanUrl = `${window.location.pathname}${window.location.hash}`;
           window.history.replaceState({}, '', cleanUrl);
           if (active) {
@@ -164,6 +166,7 @@ export default function App() {
 
   const persistBuildUpdate = async (buildId: string, patch: Partial<Poe2Build>) => {
     setBuilds((prev) => prev.map((b) => (b.id === buildId ? { ...b, ...patch } : b)));
+    if (clientOnlyIdsRef.current.has(buildId)) return;
     try {
       const res = await fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
         method: 'PUT',
@@ -177,7 +180,7 @@ export default function App() {
         }
       }
     } catch {
-      // Optimistic client update retained (also supports client-only shared links)
+      // Optimistic client update retained
     }
   };
 
@@ -215,17 +218,19 @@ export default function App() {
   };
 
   const handleDeleteBuild = async (buildId: string) => {
-    setBuilds((prev) => {
-      const next = prev.filter((b) => b.id !== buildId);
-      if (activeBuildId === buildId) {
-        setActiveBuildId(next[0]?.id || '');
-      }
-      return next;
-    });
+    const next = builds.filter((b) => b.id !== buildId);
+    setBuilds(next);
+    if (activeBuildId === buildId) {
+      setActiveBuildId(next[0]?.id || '');
+    }
+    if (clientOnlyIdsRef.current.has(buildId)) {
+      clientOnlyIdsRef.current.delete(buildId);
+      return;
+    }
     try {
       await fetch(`/api/builds/${encodeURIComponent(buildId)}`, { method: 'DELETE' });
     } catch {
-      // ignore if client-only shared build
+      // ignore transient network errors
     }
   };
 

@@ -32,6 +32,8 @@ export function AiAdvisorView({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeBuildIdRef = useRef(build.id);
+  activeBuildIdRef.current = build.id;
 
   const storageKey = `pom_chat_${build.id}`;
 
@@ -124,12 +126,24 @@ export function AiAdvisorView({
         timestamp: new Date().toISOString(),
       };
 
-      persistMessages([...messages, userMsg, assistantMsg]);
-      setInput('');
+      const nextList = [...messages, userMsg, assistantMsg].slice(-40);
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(nextList));
+      } catch {
+        // ignore quota errors
+      }
+      if (activeBuildIdRef.current === build.id) {
+        setMessages(nextList);
+        setInput('');
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send message.');
+      if (activeBuildIdRef.current === build.id) {
+        setError(err instanceof Error ? err.message : 'Unable to send message.');
+      }
     } finally {
-      setSending(false);
+      if (activeBuildIdRef.current === build.id) {
+        setSending(false);
+      }
     }
   };
 

@@ -241,7 +241,7 @@ export function generateTreeOptimizationPlan(
         allocateNodeName: targetNode.name,
         priority: 'High',
         reason: `Your main skill runs Controlled Destruction (disables Critical Hits), so ${critNode.name} provides zero DPS. Reallocating into ${targetNode.name} directly serves your ${ps.contentFocus} setup.`,
-        impactSummary: `Reclaims ${critNode.pointCost} dead points -> activates ${targetNode.stats[0]}`,
+        impactSummary: `Reclaims ${critNode.pointCost} dead points -> activates ${targetNode.stats[0] || targetNode.name}`,
       });
     }
   }
@@ -267,7 +267,7 @@ export function generateTreeOptimizationPlan(
         allocateNodeName: bestDefNode.name,
         priority: metrics.resistances.chaos < 40 || ps.contentFocus === 'Pinnacle Bosses' ? 'High' : 'Medium',
         reason: `With survivability weighted at ${ps.defenseWeight}% for ${ps.contentFocus}, trading ${nonEssentialOffense.name} for ${bestDefNode.name} smooths out burst damage spikes.`,
-        impactSummary: `Net survivability gain: ${bestDefNode.stats[0]}`,
+        impactSummary: `Net survivability gain: ${bestDefNode.stats[0] || bestDefNode.name}`,
       });
     }
   }
@@ -293,7 +293,7 @@ export function generateTreeOptimizationPlan(
         allocateNodeName: bossNode.name,
         priority: 'Medium',
         reason: `Your bossing priority (${ps.bossingWeight}%) rewards single-target burst over map-clear speed. Moving points from Set I (${clearNode.name}) to ${bossNode.name} sharpens Pinnacle kills.`,
-        impactSummary: `Higher single-target ceiling: ${bossNode.stats[0]}`,
+        impactSummary: `Higher single-target ceiling: ${bossNode.stats[0] || bossNode.name}`,
       });
     }
   }
@@ -309,34 +309,48 @@ export function generateTreeOptimizationPlan(
       allocateNodeName: topUnallocated.name,
       priority: 'Medium',
       reason: `Tests an alternative branch toward ${topUnallocated.name} tuned to your ${ps.archetype} preference (${ps.budgetTier}).`,
-      impactSummary: `${topUnallocated.stats[0]}`,
+      impactSummary: `${topUnallocated.stats[0] || topUnallocated.name}`,
     });
   }
 
+  const classKey = build.className.toLowerCase();
+  const hasQuiver = build.items.some((i) => i.baseType.toLowerCase().includes('quiver'));
   const recommendedAnoint =
-    build.className === 'Sorceress'
+    classKey.includes('sorceress') || classKey.includes('witch')
       ? ps.defenseWeight >= 65
         ? {
             notable: 'Patient Barrier',
             distilledEmotions: 'Distilled Paranoia + Distilled Fear + Distilled Despair',
-            reason: 'Saves 4 travel points on the upper Energy Shield wheel so you can invest into Stun Threshold or Chaos mitigation.',
+            reason: 'Saves travel points on the upper Energy Shield wheel so you can invest into Stun Threshold or Chaos mitigation.',
           }
         : {
             notable: 'Wild Storm',
             distilledEmotions: 'Distilled Envy + Distilled Suffering + Distilled Isolation',
-            reason: '15% more Maximum Lightning Damage multiplies Spark and Archmage top-end rolls cleanly.',
+            reason: '15% more Maximum Lightning Damage scales top-end spell and Archmage damage cleanly.',
           }
-      : build.className === 'Warrior'
+      : classKey.includes('warrior') || classKey.includes('duelist')
         ? {
             notable: 'Unnatural Resilience',
             distilledEmotions: 'Distilled Greed + Distilled Despair + Distilled Disgust',
-            reason: 'Adds +2% Maximum Elemental Resistances without stretching across the Marauder/Warrior outer highway.',
+            reason: 'Adds +2% Maximum Elemental Resistances without stretching across the outer Strength highway.',
           }
-        : {
-            notable: 'Master Fletching',
-            distilledEmotions: 'Distilled Ire + Distilled Paranoia + Distilled Guilt',
-            reason: 'Scales every affix on your Primed Quiver by 30%, multiplying both +2 Projectile Levels and Flat Lightning.',
-          };
+        : classKey.includes('ranger') || hasQuiver
+          ? {
+              notable: 'Master Fletching',
+              distilledEmotions: 'Distilled Ire + Distilled Paranoia + Distilled Guilt',
+              reason: 'Scales every affix on your equipped Quiver by 30%, multiplying +Projectile Levels and flat elemental rolls.',
+            }
+          : classKey.includes('monk')
+            ? {
+                notable: 'Subterfuge Mask',
+                distilledEmotions: 'Distilled Paranoia + Distilled Envy + Distilled Greed',
+                reason: 'Converts Helmet Energy Shield into Evasion Rating for high-tempo hybrid ES/Evasion Monk setups.',
+              }
+            : {
+                notable: 'Spaghettification',
+                distilledEmotions: 'Distilled Despair + Distilled Paranoia + Distilled Isolation',
+                reason: 'Adds Chaos Resistance, Movement Speed, and Attributes across non-quiver endgame setups.',
+              };
 
   const weaponSetTip =
     ps.comboTolerance < 40
@@ -368,29 +382,27 @@ export function generateBuiltInChatAdvice(
 
   lines.push(`### ${build.characterName} (${build.ascendancy}${build.level > 0 ? ` · Lv.${build.level}` : ''})`);
 
-  if (q.includes('res') || q.includes('chaos') || q.includes('surviv') || q.includes('die') || q.includes('tank') || q.includes('boss')) {
+  if (/\b(spirit|gem|gems|support|supports|reservation|aura|auras)\b/i.test(q)) {
     lines.push(
-      `Your current defensive snapshot is **${metrics.effectiveHp.toLocaleString()} EHP** (${metrics.life.toLocaleString()} Life · ${metrics.energyShield.toLocaleString()} ES · Fire ${metrics.resistances.fire}% / Cold ${metrics.resistances.cold}% / Lightning ${metrics.resistances.lightning}% / Chaos ${metrics.resistances.chaos}%).`,
+      `You are reserving **${metrics.spiritReserved} / ${metrics.spiritTotal} Spirit** (${metrics.spiritAvailable} available).`,
     );
-    if (metrics.weaknesses.length > 0) {
-      lines.push(`**Priority Fixes for ${ps.contentFocus}:**`);
-      for (const w of metrics.weaknesses.slice(0, 3)) {
-        lines.push(`- ${w}`);
-      }
-    }
-    if (metrics.spiritAvailable >= 30) {
+    const mainSkill = build.skills.find((s) => s.category === 'Active');
+    if (mainSkill) {
       lines.push(
-        `- You have **${metrics.spiritAvailable} unspent Spirit** — socket a 30-Spirit defensive layer (Grim Feast for ES overflow, Wind Dancer for Evasion, or Scavenged Plating for Armour) immediately.`,
+        `Your primary skill **${mainSkill.gemName} (Lv.${mainSkill.gemLevel})** currently runs ${mainSkill.supports.map((s) => s.name).join(', ') || 'no support gems'}. Remember that PoE 2 Support Gems are unique per build, so reserve your highest-impact multipliers (Considered Casting / Martial Tempo / Inspiration) for your main skill first.`,
       );
     }
-  } else if (q.includes('tree') || q.includes('passive') || q.includes('anoint') || q.includes('respec')) {
+    if (metrics.spiritAvailable >= 30) {
+      lines.push(`With **${metrics.spiritAvailable} Spirit** free, you can add a 30-Spirit persistent buff without replacing gear.`);
+    }
+  } else if (/\b(tree|passive|passives|anoint|respec|node|nodes)\b/i.test(q)) {
     const plan = generateTreeOptimizationPlan(build, metrics);
     lines.push(plan.summary);
     for (const swap of plan.swaps) {
       lines.push(`- **Swap (${swap.priority}):** Refund *${swap.refundNodeName}* -> Allocate *${swap.allocateNodeName}*. ${swap.reason}`);
     }
     lines.push(`- **Amulet Anoint:** *${plan.recommendedAnoint.notable}* (${plan.recommendedAnoint.distilledEmotions}) — ${plan.recommendedAnoint.reason}`);
-  } else if (q.includes('upgrade') || q.includes('item') || q.includes('gear') || q.includes('buy') || q.includes('craft')) {
+  } else if (/\b(upgrade|upgrades|item|items|gear|buy|craft|crafting|weapon|boots)\b/i.test(q)) {
     const lowestRes = Math.min(metrics.resistances.fire, metrics.resistances.cold, metrics.resistances.lightning);
     const boots = build.items.find((i) => i.slot === 'Boots');
     const weapon = build.items.find((i) => i.slot === 'MainHand');
@@ -405,18 +417,20 @@ export function generateBuiltInChatAdvice(
       lines.push(`3. **Jewellery & Runes**: Patch ${lowestRes < 75 ? 'uncapped Elemental Resistance' : `Chaos Resistance (${metrics.resistances.chaos}%)`} using Soul Cores of Tacati or an Amethyst Ring upgrade.`);
     }
     lines.push(`Tip: Copy any trade item with **Ctrl+C** in Path of Exile 2 and paste it into the **Item Upgrades** tab for exact DPS & EHP deltas.`);
-  } else if (q.includes('spirit') || q.includes('gem') || q.includes('support')) {
+  } else if (/\b(resist|resistance|resistances|res|chaos|survive|survivability|die|dying|tank|boss|bosses|ehp)\b/i.test(q)) {
     lines.push(
-      `You are reserving **${metrics.spiritReserved} / ${metrics.spiritTotal} Spirit** (${metrics.spiritAvailable} available).`,
+      `Your current defensive snapshot is **${metrics.effectiveHp.toLocaleString()} EHP** (${metrics.life.toLocaleString()} Life · ${metrics.energyShield.toLocaleString()} ES · Fire ${metrics.resistances.fire}% / Cold ${metrics.resistances.cold}% / Lightning ${metrics.resistances.lightning}% / Chaos ${metrics.resistances.chaos}%).`,
     );
-    const mainSkill = build.skills.find((s) => s.category === 'Active');
-    if (mainSkill) {
-      lines.push(
-        `Your primary skill **${mainSkill.gemName} (Lv.${mainSkill.gemLevel})** currently runs ${mainSkill.supports.map((s) => s.name).join(', ')}. Remember that PoE 2 Support Gems are unique per build, so reserve your highest-impact multipliers (Considered Casting / Martial Tempo / Inspiration) for your main skill first.`,
-      );
+    if (metrics.weaknesses.length > 0) {
+      lines.push(`**Priority Fixes for ${ps.contentFocus}:**`);
+      for (const w of metrics.weaknesses.slice(0, 3)) {
+        lines.push(`- ${w}`);
+      }
     }
     if (metrics.spiritAvailable >= 30) {
-      lines.push(`With **${metrics.spiritAvailable} Spirit** free, you can add a 30-Spirit persistent buff without replacing gear.`);
+      lines.push(
+        `- You have **${metrics.spiritAvailable} unspent Spirit** — socket a 30-Spirit defensive layer (Grim Feast for ES overflow, Wind Dancer for Evasion, or Scavenged Plating for Armour) immediately.`,
+      );
     }
   } else {
     lines.push(

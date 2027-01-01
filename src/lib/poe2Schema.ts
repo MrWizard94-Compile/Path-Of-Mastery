@@ -101,61 +101,89 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   const VALID_NODE_SETS = new Set<PassiveNode['weaponSet']>(['Shared', 'Set I', 'Set II']);
   const VALID_NODE_CATS = new Set<PassiveNode['category']>(['Offense', 'Defense', 'Crit', 'Utility', 'Spirit', 'Ailment']);
 
-  const items: PoeItem[] = rawItems.slice(0, 32).map((entry: Record<string, unknown>, idx: number) => {
-    const implicits = Array.isArray(entry.implicits) ? entry.implicits.slice(0, 20).map(String) : [];
-    const explicits = Array.isArray(entry.explicits)
-      ? entry.explicits.slice(0, 30).map(String)
-      : Array.isArray(entry.mods)
-        ? entry.mods.slice(0, 30).map(String)
-        : [];
-    const runes = Array.isArray(entry.runes) ? entry.runes.slice(0, 6).map(String) : undefined;
-    const stats =
-      entry.stats && typeof entry.stats === 'object'
-        ? emptyStats(entry.stats as Partial<ReturnType<typeof emptyStats>>)
-        : extractStatsFromModLines([...(runes || []), ...implicits, ...explicits]);
-    const candidateSlot = String(entry.slot || 'MainHand') as ItemSlot;
+  const VALID_ARCHETYPES = new Set<Poe2Build['playstyle']['archetype']>([
+    'One-Button Mapper',
+    'Weapon-Swap Combo',
+    'Dodge-Roll Glass Cannon',
+    'Facetank Bruiser',
+    'Minion & Aura Commander',
+  ]);
+  const VALID_CONTENT = new Set<Poe2Build['playstyle']['contentFocus']>([
+    'Waystone T15+ Mapping',
+    'Pinnacle Bosses',
+    'Trial of the Sekhemas',
+    'Trial of Chaos / Simulacrum',
+  ]);
+  const VALID_BUDGETS = new Set<Poe2Build['playstyle']['budgetTier']>([
+    'League Start / SSF',
+    'Mid-Game (1–10 Div)',
+    'Endgame (20+ Div)',
+  ]);
 
-    return {
-      id: String(entry.id || `imp-item-${idx}`).slice(0, 64),
-      slot: VALID_SLOTS.has(candidateSlot) ? candidateSlot : 'MainHand',
-      name: String(entry.name || entry.baseType || '').trim().slice(0, 64) || `Item ${idx + 1}`,
-      baseType: String(entry.baseType || entry.base || '').trim().slice(0, 64),
-      rarity: (['Normal', 'Magic', 'Rare', 'Unique'].includes(String(entry.rarity))
-        ? String(entry.rarity)
-        : 'Rare') as PoeItem['rarity'],
-      itemLevel: Math.max(0, Math.min(100, Math.round(parseFiniteNumber(entry.itemLevel, 0)))),
-      runes,
-      implicits,
-      explicits,
-      stats,
-    };
-  });
+  const items: PoeItem[] = rawItems
+    .slice(0, 32)
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)))
+    .map((entry: Record<string, unknown>, idx: number) => {
+      const implicits = Array.isArray(entry.implicits) ? entry.implicits.slice(0, 20).map(String) : [];
+      const explicits = Array.isArray(entry.explicits)
+        ? entry.explicits.slice(0, 30).map(String)
+        : Array.isArray(entry.mods)
+          ? entry.mods.slice(0, 30).map(String)
+          : [];
+      const runes = Array.isArray(entry.runes) ? entry.runes.slice(0, 6).map(String) : undefined;
+      const stats =
+        entry.stats && typeof entry.stats === 'object' && !Array.isArray(entry.stats)
+          ? emptyStats(entry.stats as Partial<ReturnType<typeof emptyStats>>)
+          : extractStatsFromModLines([...(runes || []), ...implicits, ...explicits]);
+      const candidateSlot = String(entry.slot || 'MainHand') as ItemSlot;
+
+      return {
+        id: String(entry.id || `imp-item-${idx}`).slice(0, 64),
+        slot: VALID_SLOTS.has(candidateSlot) ? candidateSlot : 'MainHand',
+        name: String(entry.name || entry.baseType || '').trim().slice(0, 64) || `Item ${idx + 1}`,
+        baseType: String(entry.baseType || entry.base || '').trim().slice(0, 64),
+        rarity: (['Normal', 'Magic', 'Rare', 'Unique'].includes(String(entry.rarity))
+          ? String(entry.rarity)
+          : 'Rare') as PoeItem['rarity'],
+        itemLevel: Math.max(0, Math.min(100, Math.round(parseFiniteNumber(entry.itemLevel, 0)))),
+        runes,
+        implicits,
+        explicits,
+        stats,
+      };
+    });
 
   const rawSkills = Array.isArray(parsed.skills) ? parsed.skills : [];
-  const skills: SkillSetup[] = rawSkills.slice(0, 30).map((s: Record<string, unknown>, idx: number) => ({
-    id: String(s.id || `imp-skill-${idx}`).slice(0, 64),
-    gemName: String(s.gemName || s.name || '').trim().slice(0, 48) || `Skill ${idx + 1}`,
-    gemLevel: Math.max(0, Math.min(40, Math.round(parseFiniteNumber(s.gemLevel ?? s.level, 0)))),
-    quality: Math.max(0, Math.min(30, Math.round(parseFiniteNumber(s.quality, 0)))),
-    category: s.category === 'Spirit' ? 'Spirit' : s.category === 'Meta' ? 'Meta' : 'Active',
-    weaponSet: s.weaponSet === 'Set I' || s.weaponSet === 'Set II' ? s.weaponSet : 'Both',
-    spiritCost: Math.max(0, Math.round(parseFiniteNumber(s.spiritCost, 0))),
-    manaCost: Math.max(0, Math.round(parseFiniteNumber(s.manaCost, 0))),
-    estimatedDps: Math.max(0, Math.round(parseFiniteNumber(s.estimatedDps, 0))),
-    tags: Array.isArray(s.tags) ? s.tags.slice(0, 12).map(String) : [],
-    supports: Array.isArray(s.supports)
-      ? s.supports.slice(0, 8).map((sup: unknown) =>
-          typeof sup === 'string'
-            ? { name: sup.slice(0, 48), tag: '', manaMultiplier: 0, effectSummary: '' }
-            : {
-                name: String((sup as Record<string, unknown>).name || '').slice(0, 48),
-                tag: String((sup as Record<string, unknown>).tag || '').slice(0, 32),
-                manaMultiplier: Math.max(0, Math.round(parseFiniteNumber((sup as Record<string, unknown>).manaMultiplier, 0))),
-                effectSummary: String((sup as Record<string, unknown>).effectSummary || '').slice(0, 160),
-              },
-        )
-      : [],
-  }));
+  const skills: SkillSetup[] = rawSkills
+    .slice(0, 30)
+    .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
+    .map((s: Record<string, unknown>, idx: number) => ({
+      id: String(s.id || `imp-skill-${idx}`).slice(0, 64),
+      gemName: String(s.gemName || s.name || '').trim().slice(0, 48) || `Skill ${idx + 1}`,
+      gemLevel: Math.max(0, Math.min(40, Math.round(parseFiniteNumber(s.gemLevel ?? s.level, 0)))),
+      quality: Math.max(0, Math.min(30, Math.round(parseFiniteNumber(s.quality, 0)))),
+      category: s.category === 'Spirit' ? 'Spirit' : s.category === 'Meta' ? 'Meta' : 'Active',
+      weaponSet: s.weaponSet === 'Set I' || s.weaponSet === 'Set II' ? s.weaponSet : 'Both',
+      spiritCost: Math.max(0, Math.round(parseFiniteNumber(s.spiritCost, 0))),
+      manaCost: Math.max(0, Math.round(parseFiniteNumber(s.manaCost, 0))),
+      estimatedDps: Math.max(0, Math.round(parseFiniteNumber(s.estimatedDps, 0))),
+      tags: Array.isArray(s.tags) ? s.tags.slice(0, 12).map(String) : [],
+      supports: Array.isArray(s.supports)
+        ? s.supports
+            .slice(0, 8)
+            .filter((sup): sup is string | Record<string, unknown> => typeof sup === 'string' || Boolean(sup && typeof sup === 'object'))
+            .map((sup) =>
+              typeof sup === 'string'
+                ? { name: sup.slice(0, 48), tag: '', manaMultiplier: 0, effectSummary: '' }
+                : {
+                    name: String(sup.name || '').slice(0, 48),
+                    tag: String(sup.tag || '').slice(0, 32),
+                    manaMultiplier: Math.max(0, Math.round(parseFiniteNumber(sup.manaMultiplier, 0))),
+                    effectSummary: String(sup.effectSummary || '').slice(0, 160),
+                  },
+            )
+        : [],
+    }));
 
   const rawPassives = Array.isArray(parsed.passiveNodes) ? parsed.passiveNodes : [];
   const passiveNodes: PassiveNode[] = rawPassives
@@ -208,16 +236,22 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
     skills,
     passiveNodes,
     playstyle: {
-      archetype: existingPlaystyle?.archetype || 'One-Button Mapper',
-      contentFocus: existingPlaystyle?.contentFocus || 'Waystone T15+ Mapping',
-      budgetTier: existingPlaystyle?.budgetTier || 'Mid-Game (1–10 Div)',
-      bossingWeight:
-        typeof existingPlaystyle?.bossingWeight === 'number' ? existingPlaystyle.bossingWeight : 50,
-      defenseWeight:
-        typeof existingPlaystyle?.defenseWeight === 'number' ? existingPlaystyle.defenseWeight : 50,
-      comboTolerance:
-        typeof existingPlaystyle?.comboTolerance === 'number' ? existingPlaystyle.comboTolerance : 50,
-      notes: typeof existingPlaystyle?.notes === 'string' ? existingPlaystyle.notes : '',
+      archetype:
+        existingPlaystyle?.archetype && VALID_ARCHETYPES.has(existingPlaystyle.archetype)
+          ? existingPlaystyle.archetype
+          : 'One-Button Mapper',
+      contentFocus:
+        existingPlaystyle?.contentFocus && VALID_CONTENT.has(existingPlaystyle.contentFocus)
+          ? existingPlaystyle.contentFocus
+          : 'Waystone T15+ Mapping',
+      budgetTier:
+        existingPlaystyle?.budgetTier && VALID_BUDGETS.has(existingPlaystyle.budgetTier)
+          ? existingPlaystyle.budgetTier
+          : 'Mid-Game (1–10 Div)',
+      bossingWeight: Math.min(100, Math.max(0, Math.round(parseFiniteNumber(existingPlaystyle?.bossingWeight, 50)))),
+      defenseWeight: Math.min(100, Math.max(0, Math.round(parseFiniteNumber(existingPlaystyle?.defenseWeight, 50)))),
+      comboTolerance: Math.min(100, Math.max(0, Math.round(parseFiniteNumber(existingPlaystyle?.comboTolerance, 50)))),
+      notes: typeof existingPlaystyle?.notes === 'string' ? existingPlaystyle.notes.slice(0, 1000) : '',
     },
   };
 }
@@ -283,6 +317,39 @@ export function normalizeGggCharacter(payload: Record<string, unknown>, accountN
       const rarity: PoeItem['rarity'] =
         frame === 3 ? 'Unique' : frame === 2 ? 'Rare' : frame === 1 ? 'Magic' : 'Normal';
 
+      const rawProps = Array.isArray(it.properties) ? (it.properties as Record<string, unknown>[]) : [];
+      const propLines: string[] = [];
+      let aps = 0;
+      let physAvg = 0;
+      let eleAvg = 0;
+      for (const prop of rawProps) {
+        const pname = String(prop?.name || '').trim();
+        const values = Array.isArray(prop?.values) ? (prop.values as unknown[][]) : [];
+        const firstVal = values[0]?.[0] !== undefined ? String(values[0][0]) : '';
+        if (!pname || !firstVal) continue;
+        if (/^(Armour|Evasion Rating|Energy Shield|Spirit)$/i.test(pname)) {
+          propLines.push(`${pname}: ${firstVal}`);
+        } else if (/^Attacks per Second$/i.test(pname)) {
+          aps = parseFiniteNumber(firstVal, 0);
+        } else if (/^Physical Damage$/i.test(pname)) {
+          const m = firstVal.match(/(\d+)-(\d+)/);
+          if (m) physAvg = (Number(m[1]) + Number(m[2])) / 2;
+        } else if (/^Elemental Damage$/i.test(pname)) {
+          for (const valPair of values) {
+            const m = String(valPair?.[0] || '').match(/(\d+)-(\d+)/);
+            if (m) eleAvg += (Number(m[1]) + Number(m[2])) / 2;
+          }
+        }
+      }
+      const computedPhysDps = physAvg > 0 && aps > 0 ? Math.round(physAvg * aps) : 0;
+      const computedEleDps = eleAvg > 0 && aps > 0 ? Math.round(eleAvg * aps) : 0;
+      const stats = extractStatsFromModLines(
+        [...propLines, ...enchants, ...implicits, ...explicits, ...(runes || [])],
+        { physicalDps: computedPhysDps, elementalDps: computedEleDps },
+      );
+      if (computedPhysDps > 0) stats.physicalDps = computedPhysDps;
+      if (computedEleDps > 0) stats.elementalDps = computedEleDps;
+
       return {
         id: String(it.id || `ggg-item-${idx}`),
         slot: gggSlotMap[String(it.inventoryId)],
@@ -293,7 +360,7 @@ export function normalizeGggCharacter(payload: Record<string, unknown>, accountN
         runes,
         implicits: [...enchants, ...implicits],
         explicits,
-        stats: extractStatsFromModLines([...enchants, ...implicits, ...explicits, ...(runes || [])]),
+        stats,
       };
     });
 

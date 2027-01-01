@@ -81,27 +81,49 @@ export function extractStatsFromModLines(lines: string[], extra: Partial<ItemSta
     if (/\+(\d+)\s+to\s+Armour/i.test(line)) stats.armour += parseNumber(line.match(/\+(\d+)\s+to\s+Armour/i));
     if (/^Evasion Rating:\s*(\d+)/i.test(line)) stats.evasion = Math.max(stats.evasion, parseNumber(line.match(/^Evasion Rating:\s*(\d+)/i)));
     if (/\+(\d+)\s+to\s+Evasion Rating/i.test(line)) stats.evasion += parseNumber(line.match(/\+(\d+)\s+to\s+Evasion Rating/i));
+    if (/^Spirit:\s*(\d+)/i.test(line)) stats.spirit = Math.max(stats.spirit, parseNumber(line.match(/^Spirit:\s*(\d+)/i)));
     if (/to\s+Spirit/i.test(line)) stats.spirit += parseNumber(line.match(/\+(\d+)\s+to\s+Spirit/i));
 
-    // Resistances
+    // Resistances (single, dual, and all-elemental)
     if (/to\s+all Elemental Resistances/i.test(line)) {
       const allRes = parseNumber(line.match(/\+(\d+)%\s+to\s+all Elemental Resistances/i));
       stats.fireRes += allRes;
       stats.coldRes += allRes;
       stats.lightningRes += allRes;
+    } else if (/\+(\d+)%\s+to\s+(Fire|Cold|Lightning|Chaos)\s+and\s+(Fire|Cold|Lightning|Chaos)\s+Resistances?/i.test(line)) {
+      const m = line.match(/\+(\d+)%\s+to\s+(Fire|Cold|Lightning|Chaos)\s+and\s+(Fire|Cold|Lightning|Chaos)\s+Resistances?/i);
+      if (m) {
+        const val = Number(m[1]);
+        for (const elem of [m[2].toLowerCase(), m[3].toLowerCase()]) {
+          if (elem === 'fire') stats.fireRes += val;
+          else if (elem === 'cold') stats.coldRes += val;
+          else if (elem === 'lightning') stats.lightningRes += val;
+          else if (elem === 'chaos') stats.chaosRes += val;
+        }
+      }
     } else {
       if (/Fire Resistance/i.test(line)) stats.fireRes += parseNumber(line.match(/\+(\d+)%\s+to\s+Fire Resistance/i));
       if (/Cold Resistance/i.test(line)) stats.coldRes += parseNumber(line.match(/\+(\d+)%\s+to\s+Cold Resistance/i));
       if (/Lightning Resistance/i.test(line)) stats.lightningRes += parseNumber(line.match(/\+(\d+)%\s+to\s+Lightning Resistance/i));
+      if (/Chaos Resistance/i.test(line)) stats.chaosRes += parseNumber(line.match(/\+(\d+)%\s+to\s+Chaos Resistance/i));
     }
-    if (/Chaos Resistance/i.test(line)) stats.chaosRes += parseNumber(line.match(/\+(\d+)%\s+to\s+Chaos Resistance/i));
 
-    // Attributes
+    // Attributes (single, dual, and all-attributes)
     if (/to\s+all Attributes/i.test(line)) {
       const allAttr = parseNumber(line.match(/\+(\d+)\s+to\s+all Attributes/i));
       stats.strength += allAttr;
       stats.dexterity += allAttr;
       stats.intelligence += allAttr;
+    } else if (/\+(\d+)\s+to\s+(Strength|Dexterity|Intelligence)\s+and\s+(Strength|Dexterity|Intelligence)/i.test(line)) {
+      const m = line.match(/\+(\d+)\s+to\s+(Strength|Dexterity|Intelligence)\s+and\s+(Strength|Dexterity|Intelligence)/i);
+      if (m) {
+        const val = Number(m[1]);
+        for (const attr of [m[2].toLowerCase(), m[3].toLowerCase()]) {
+          if (attr === 'strength') stats.strength += val;
+          else if (attr === 'dexterity') stats.dexterity += val;
+          else if (attr === 'intelligence') stats.intelligence += val;
+        }
+      }
     } else {
       if (/to\s+Strength/i.test(line)) stats.strength += parseNumber(line.match(/\+(\d+)\s+to\s+Strength/i));
       if (/to\s+Dexterity/i.test(line)) stats.dexterity += parseNumber(line.match(/\+(\d+)\s+to\s+Dexterity/i));
@@ -229,7 +251,7 @@ export function parsePoe2ClipboardItem(rawText: string, slotOverride?: ItemSlot)
         eleRangeAvg = ranges.reduce((acc, m) => acc + (Number(m[1]) + Number(m[2])) / 2, 0);
         continue;
       }
-      if (/^(Armour:|Evasion Rating:|Energy Shield:)/i.test(line)) {
+      if (/^(Armour:|Evasion Rating:|Energy Shield:|Spirit:)/i.test(line)) {
         defencePropLines.push(line);
         continue;
       }
@@ -253,7 +275,7 @@ export function parsePoe2ClipboardItem(rawText: string, slotOverride?: ItemSlot)
   // Fallback if pasted snippet had only 2 sections (header + mods)
   if (explicits.length === 0 && sections.length === 2) {
     for (const line of sections[1]) {
-      if (!/^(Item Level:|Quality:|Sockets:|Requirements:|Armour:|Evasion|Energy Shield:|Physical Damage:|Attacks per Second:)/i.test(line) && !/\(implicit\)/i.test(line)) {
+      if (!/^(Item Level:|Quality:|Sockets:|Requirements:|Armour:|Evasion|Energy Shield:|Spirit:|Physical Damage:|Attacks per Second:)/i.test(line) && !/\(implicit\)/i.test(line)) {
         explicits.push(line);
       }
     }

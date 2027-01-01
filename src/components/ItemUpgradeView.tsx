@@ -25,6 +25,8 @@ const ALL_SLOTS: { value: ItemSlot | ''; label: string }[] = [
   { value: '', label: 'Auto-detect from Item Class' },
   { value: 'MainHand', label: 'Main Hand' },
   { value: 'OffHand', label: 'Off Hand' },
+  { value: 'WeaponSet2Main', label: 'Set II Main' },
+  { value: 'WeaponSet2Off', label: 'Set II Off' },
   { value: 'Helmet', label: 'Helmet' },
   { value: 'BodyArmour', label: 'Body Armour' },
   { value: 'Gloves', label: 'Gloves' },
@@ -62,6 +64,22 @@ export function ItemUpgradeView({
   const [error, setError] = useState<string | null>(null);
   const [evaluation, setEvaluation] = useState<UpgradeEvaluation | null>(null);
   const [equippedNotice, setEquippedNotice] = useState(false);
+
+  // Reset stale evaluation when switching characters or jumping to a new slot from Overview
+  const [trackedBuildId, setTrackedBuildId] = useState(build.id);
+  const [trackedInitialSlot, setTrackedInitialSlot] = useState(initialSlot);
+  if (trackedBuildId !== build.id) {
+    setTrackedBuildId(build.id);
+    setEvaluation(null);
+    setEquippedNotice(false);
+    setError(null);
+  }
+  if (trackedInitialSlot !== initialSlot) {
+    setTrackedInitialSlot(initialSlot);
+    if (initialSlot) {
+      setTargetSlot(initialSlot);
+    }
+  }
 
   const handleAnalyze = async () => {
     setError(null);
@@ -298,7 +316,7 @@ export function ItemUpgradeView({
               </div>
 
               {/* Secondary Stat Deltas */}
-              <div className="grid grid-cols-3 gap-x-4 gap-y-2 border-y border-[#232730] py-3 font-mono text-xs tabular-nums sm:grid-cols-6">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-y border-[#232730] py-3 font-mono text-xs tabular-nums sm:grid-cols-4 lg:grid-cols-7">
                 <div>
                   <span className="text-[#8E897F]">Life </span>
                   <span className={deltaTone(evaluation.delta.life)}>{formatDelta(evaluation.delta.life)}</span>
@@ -318,6 +336,10 @@ export function ItemUpgradeView({
                 <div>
                   <span className="text-[#8E897F]">Cold </span>
                   <span className={deltaTone(evaluation.delta.coldRes)}>{formatDelta(evaluation.delta.coldRes, '%')}</span>
+                </div>
+                <div>
+                  <span className="text-[#8E897F]">Light </span>
+                  <span className={deltaTone(evaluation.delta.lightningRes)}>{formatDelta(evaluation.delta.lightningRes, '%')}</span>
                 </div>
                 <div>
                   <span className="text-[#8E897F]">Chaos </span>

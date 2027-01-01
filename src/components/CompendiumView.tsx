@@ -316,49 +316,61 @@ export function CompendiumView() {
 
           {/* Sub-Tab 2: Updated Game Mechanics */}
           {subTab === 'mechanics' && (
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {filteredMechanics.map((mech) => (
-                <article key={mech.id} className="rounded-lg border border-[#272B35] bg-[#14161B] p-5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="font-display text-base font-semibold text-[#F3EFE6]">{mech.title}</h2>
-                    <span className="text-xs text-[#969187] whitespace-nowrap">
-                      {mech.category} · {mech.patchTag}
-                    </span>
-                  </div>
-                  <p className="mt-2.5 text-sm leading-relaxed text-[#CFCBC1]">{mech.summary}</p>
-                  <div className="mt-3 rounded bg-[#101217] px-3.5 py-2.5 font-mono text-xs text-[#DFB46B]">
-                    {mech.formulaOrRule}
-                  </div>
-                  <p className="mt-3 text-xs leading-relaxed text-[#A8A297]">
-                    <strong className="text-[#E6E2D8]">Builder Takeaway:</strong> {mech.builderTakeaway}
-                  </p>
-                </article>
-              ))}
-            </section>
+            filteredMechanics.length === 0 ? (
+              <div className="rounded-lg border border-[#272B35] bg-[#14161B] p-10 text-center text-sm text-[#8E897F]">
+                No Path of Exile 2 mechanics match your search query.
+              </div>
+            ) : (
+              <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {filteredMechanics.map((mech) => (
+                  <article key={mech.id} className="rounded-lg border border-[#272B35] bg-[#14161B] p-5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="font-display text-base font-semibold text-[#F3EFE6]">{mech.title}</h2>
+                      <span className="text-xs text-[#969187] whitespace-nowrap">
+                        {mech.category} · {mech.patchTag}
+                      </span>
+                    </div>
+                    <p className="mt-2.5 text-sm leading-relaxed text-[#CFCBC1]">{mech.summary}</p>
+                    <div className="mt-3 rounded bg-[#101217] px-3.5 py-2.5 font-mono text-xs text-[#DFB46B]">
+                      {mech.formulaOrRule}
+                    </div>
+                    <p className="mt-3 text-xs leading-relaxed text-[#A8A297]">
+                      <strong className="text-[#E6E2D8]">Builder Takeaway:</strong> {mech.builderTakeaway}
+                    </p>
+                  </article>
+                ))}
+              </section>
+            )
           )}
 
           {/* Sub-Tab 3: Classes & Ascendancies */}
           {subTab === 'classes' && (
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {filteredClasses.map((cls) => (
-                <article key={cls.name} className="rounded-lg border border-[#272B35] bg-[#14161B] p-5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="font-display text-lg font-semibold text-[#F3EFE6]">{cls.name}</h2>
-                    <span className="text-xs text-[#DFB46B]">{cls.primaryAttributes}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-[#969187]">{cls.playstyleIdentity}</p>
+            filteredClasses.length === 0 ? (
+              <div className="rounded-lg border border-[#272B35] bg-[#14161B] p-10 text-center text-sm text-[#8E897F]">
+                No Path of Exile 2 classes or ascendancies match your search query.
+              </div>
+            ) : (
+              <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {filteredClasses.map((cls) => (
+                  <article key={cls.name} className="rounded-lg border border-[#272B35] bg-[#14161B] p-5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="font-display text-lg font-semibold text-[#F3EFE6]">{cls.name}</h2>
+                      <span className="text-xs text-[#DFB46B]">{cls.primaryAttributes}</span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#969187]">{cls.playstyleIdentity}</p>
 
-                  <div className="mt-4 divide-y divide-[#20232C] border-t border-[#232730]">
-                    {cls.ascendancies.map((asc) => (
-                      <div key={asc.name} className="py-2.5">
-                        <div className="text-sm font-semibold text-[#E6E2D8]">{asc.name}</div>
-                        <p className="mt-0.5 text-xs text-[#A8A297]">{asc.signature}</p>
-                      </div>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </section>
+                    <div className="mt-4 divide-y divide-[#20232C] border-t border-[#232730]">
+                      {cls.ascendancies.map((asc) => (
+                        <div key={asc.name} className="py-2.5">
+                          <div className="text-sm font-semibold text-[#E6E2D8]">{asc.name}</div>
+                          <p className="mt-0.5 text-xs text-[#A8A297]">{asc.signature}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </section>
+            )
           )}
         </>
       )}

@@ -38,7 +38,13 @@ const POE_SCOPE = 'account:profile account:characters';
 const POE_USER_AGENT = 'OAuth PathOfMastery/1.0 (Path of Exile 2 Build Workbench)';
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 app.use(express.json({ limit: '512kb' }));
 app.use(cookieParser());
 
@@ -60,12 +66,17 @@ const STATE_COOKIE_BASE = {
 
 function requireSameOriginIfBrowser(req: express.Request, res: express.Response): boolean {
   const origin = req.headers.origin;
-  if (origin && !isAllowedRequestOrigin(origin, req.headers.host)) {
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (secFetchSite === 'cross-site' || (origin && !isAllowedRequestOrigin(origin, req.headers.host))) {
     res.status(403).json({ error: 'Forbidden cross-origin request.' });
     return false;
   }
   return true;
 }
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
 
 const VALID_ARCHETYPES = new Set([
   'One-Button Mapper',
@@ -108,10 +119,11 @@ app.get('/api/auth/status', (req, res) => {
 
 app.get('/api/auth/url', (_req, res) => {
   const clientId = process.env['POE_CLIENT_ID'];
-  if (!clientId) {
+  const clientSecret = process.env['POE_CLIENT_SECRET'];
+  if (!clientId || !clientSecret) {
     res.status(400).json({
       error:
-        'POE_CLIENT_ID is not configured in server environment variables. Configure POE_CLIENT_ID & POE_CLIENT_SECRET or import a PoE 2 BuildPlanner JSON file directly.',
+        'POE_CLIENT_ID & POE_CLIENT_SECRET are not configured in server environment variables. Configure them or import a PoE 2 BuildPlanner JSON file directly.',
     });
     return;
   }
@@ -281,6 +293,10 @@ app.post('/api/poe/sync/:name', async (req, res) => {
       normalized.playstyle = store.builds[existingIdx].playstyle;
       store.builds[existingIdx] = normalized;
     } else {
+      if (store.builds.length >= 100) {
+        res.status(400).json({ error: 'Maximum roster limit (100 builds) reached. Remove an older build first.' });
+        return;
+      }
       store.builds.unshift(normalized);
     }
     writeStore(store);
@@ -419,18 +435,27 @@ app.post('/api/ai/narrate-item', async (req, res) => {
   const evaluation = req.body?.evaluation as UpgradeEvaluation | undefined;
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
-  if (!build || !metrics || !evaluation || !evaluation.candidate || !evaluation.delta || providerId === 'built-in') {
+  if (
+    !build ||
+    typeof build !== 'object' ||
+    !metrics ||
+    typeof metrics !== 'object' ||
+    !evaluation ||
+    !evaluation.candidate ||
+    !evaluation.delta ||
+    providerId === 'built-in'
+  ) {
     res.status(400).json({ error: 'Missing build, metrics, evaluation, or external providerId.' });
     return;
   }
 
   try {
     const sysPrompt = buildSystemPromptForPoe2(build, metrics);
-    const prompt = `Evaluate this candidate Path of Exile 2 item for slot ${evaluation.candidate.slot} compared to currently equipped ${evaluation.current?.name || 'none'}:
-Candidate: ${evaluation.candidate.name} (${evaluation.candidate.baseType})
-Mods: ${[...(evaluation.candidate.implicits || []), ...(evaluation.candidate.explicits || [])].slice(0, 20).join('; ')}
-Computed Deltas: DPS ${evaluation.delta.estimatedDpsPct}%, EHP ${evaluation.delta.ehpDelta}, Spirit ${evaluation.delta.spirit}, Life ${evaluation.delta.life}, ES ${evaluation.delta.energyShield}, Res (F:${evaluation.delta.fireRes}/C:${evaluation.delta.coldRes}/L:${evaluation.delta.lightningRes}/Ch:${evaluation.delta.chaosRes}).
-Give a concise 3-4 sentence verdict tailored to the player's playstyle, crafting/rune advice, and whether it's worth buying at ${build.playstyle.budgetTier}.`;
+    const prompt = `Evaluate this candidate Path of Exile 2 item for slot ${String(evaluation.candidate.slot || 'Unknown')} compared to currently equipped ${String(evaluation.current?.name || 'none')}:
+Candidate: ${String(evaluation.candidate.name || 'Candidate')} (${String(evaluation.candidate.baseType || '')})
+Mods: ${[...(Array.isArray(evaluation.candidate.implicits) ? evaluation.candidate.implicits : []), ...(Array.isArray(evaluation.candidate.explicits) ? evaluation.candidate.explicits : [])].slice(0, 20).join('; ')}
+Computed Deltas: DPS ${Number(evaluation.delta.estimatedDpsPct || 0)}%, EHP ${Number(evaluation.delta.ehpDelta || 0)}, Spirit ${Number(evaluation.delta.spirit || 0)}, Life ${Number(evaluation.delta.life || 0)}, ES ${Number(evaluation.delta.energyShield || 0)}, Res (F:${Number(evaluation.delta.fireRes || 0)}/C:${Number(evaluation.delta.coldRes || 0)}/L:${Number(evaluation.delta.lightningRes || 0)}/Ch:${Number(evaluation.delta.chaosRes || 0)}).
+Give a concise 3-4 sentence verdict tailored to the player's playstyle, crafting/rune advice, and whether it's worth buying at ${String(build.playstyle?.budgetTier || 'Mid-Game')}.`;
     const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
     if (!external) {
       res.status(400).json({ error: 'Selected external AI provider is not configured.' });
@@ -452,15 +477,15 @@ app.post('/api/ai/narrate-tree', async (req, res) => {
     : [];
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
-  if (!build || !metrics || providerId === 'built-in') {
+  if (!build || typeof build !== 'object' || !metrics || typeof metrics !== 'object' || providerId === 'built-in') {
     res.status(400).json({ error: 'Missing build, metrics, or external providerId.' });
     return;
   }
 
   try {
     const sysPrompt = buildSystemPromptForPoe2(build, metrics);
-    const prompt = `Review these candidate passive tree swaps for ${build.characterName} (${build.playstyle.archetype}, ${build.playstyle.contentFocus}):
-${swaps.map((s) => `- Refund ${String(s.refundNodeName || '').slice(0, 64)} -> Allocate ${String(s.allocateNodeName || '').slice(0, 64)}`).join('\n')}
+    const prompt = `Review these candidate passive tree swaps for ${String(build.characterName || 'Character')} (${String(build.playstyle?.archetype || 'All-Rounder')}, ${String(build.playstyle?.contentFocus || 'Endgame')}):
+${swaps.map((s) => `- Refund ${String(s?.refundNodeName || '').slice(0, 64)} -> Allocate ${String(s?.allocateNodeName || '').slice(0, 64)}`).join('\n')}
 Provide a sharp 2-3 sentence summary explaining how these swaps and Dual Weapon Set I/II specialization improve gameplay feel.`;
     const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
     if (!external) {
@@ -487,7 +512,7 @@ app.post('/api/ai/chat-external', async (req, res) => {
   const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
-  if (!build || !metrics || !message || providerId === 'built-in') {
+  if (!build || typeof build !== 'object' || !metrics || typeof metrics !== 'object' || !message || providerId === 'built-in') {
     res.status(400).json({ error: 'Missing build context, message, or external providerId.' });
     return;
   }

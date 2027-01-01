@@ -1,30 +1,34 @@
 import type { ItemStats } from '../types/poe2.ts';
 
+function finiteStat(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function emptyStats(partial: Partial<ItemStats> = {}): ItemStats {
   return {
-    life: 0,
-    energyShield: 0,
-    mana: 0,
-    armour: 0,
-    evasion: 0,
-    spirit: 0,
-    fireRes: 0,
-    coldRes: 0,
-    lightningRes: 0,
-    chaosRes: 0,
-    strength: 0,
-    dexterity: 0,
-    intelligence: 0,
-    spellDamagePct: 0,
-    elementalDamagePct: 0,
-    physicalDps: 0,
-    elementalDps: 0,
-    critChancePct: 0,
-    castOrAttackSpeedPct: 0,
-    movementSpeedPct: 0,
-    gemLevels: 0,
-    rarityFindPct: 0,
-    ...partial,
+    life: finiteStat(partial.life),
+    energyShield: finiteStat(partial.energyShield),
+    mana: finiteStat(partial.mana),
+    armour: finiteStat(partial.armour),
+    evasion: finiteStat(partial.evasion),
+    spirit: finiteStat(partial.spirit),
+    fireRes: finiteStat(partial.fireRes),
+    coldRes: finiteStat(partial.coldRes),
+    lightningRes: finiteStat(partial.lightningRes),
+    chaosRes: finiteStat(partial.chaosRes),
+    strength: finiteStat(partial.strength),
+    dexterity: finiteStat(partial.dexterity),
+    intelligence: finiteStat(partial.intelligence),
+    spellDamagePct: finiteStat(partial.spellDamagePct),
+    elementalDamagePct: finiteStat(partial.elementalDamagePct),
+    physicalDps: finiteStat(partial.physicalDps),
+    elementalDps: finiteStat(partial.elementalDps),
+    critChancePct: finiteStat(partial.critChancePct),
+    castOrAttackSpeedPct: finiteStat(partial.castOrAttackSpeedPct),
+    movementSpeedPct: finiteStat(partial.movementSpeedPct),
+    gemLevels: finiteStat(partial.gemLevels),
+    rarityFindPct: finiteStat(partial.rarityFindPct),
   };
 }
 

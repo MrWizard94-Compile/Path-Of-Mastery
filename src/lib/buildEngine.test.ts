@@ -338,11 +338,103 @@ test('sanitizes malformed passiveNodes and invalid item slots safely during impo
   assert.ok(Number.isFinite(metrics.effectiveHp));
 });
 
-test('generates grounded built-in chat advice referencing character stats', () => {
+test('generates grounded built-in chat advice referencing character stats and routes intents accurately', () => {
   const build = createBuildFixture();
   const metrics = computeBuildMetrics(build);
-  const reply = generateBuiltInChatAdvice(build, metrics, 'How can I survive pinnacle bosses better?');
+  const survReply = generateBuiltInChatAdvice(build, metrics, 'How can I survive pinnacle bosses better?');
+  assert.ok(survReply.includes('FixtureCaster'));
+  assert.ok(survReply.includes('EHP'));
 
-  assert.ok(reply.includes('FixtureCaster'));
-  assert.ok(reply.includes('EHP'));
+  const spiritReply = generateBuiltInChatAdvice(build, metrics, 'Audit my Spirit reservation and Support Gem links.');
+  assert.ok(spiritReply.includes('140 / 190 Spirit'));
+
+  const respecReply = generateBuiltInChatAdvice(build, metrics, 'Which passive nodes should I respec for my playstyle?');
+  assert.ok(respecReply.includes('Overcharge Precision'));
+});
+
+test('sanitizes string/NaN item stats, null items/skills, and invalid playstyle in parseBuildPlannerJson', () => {
+  const hostile = JSON.stringify({
+    name: 'HostilePayload',
+    class: 'Monk',
+    items: [
+      null,
+      {
+        slot: 'Ring1',
+        name: 'Corrupt Ring',
+        stats: { life: '120', fireRes: 'NaN', mana: 'Infinity', extraInjected: 999 },
+      },
+    ],
+    skills: [null, { name: 'Ice Strike', supports: [null, 'Martial Tempo'] }],
+    playstyle: {
+      archetype: 'BOGUS_ARCHETYPE',
+      contentFocus: 'BOGUS_CONTENT',
+      budgetTier: 'BOGUS_BUDGET',
+      bossingWeight: 999,
+      defenseWeight: -25,
+      comboTolerance: 'NaN',
+    },
+  });
+
+  const parsed = parseBuildPlannerJson(hostile);
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.items[0].stats.life, 120);
+  assert.equal(parsed.items[0].stats.fireRes, 0);
+  assert.equal(parsed.items[0].stats.mana, 0);
+  assert.equal('extraInjected' in parsed.items[0].stats, false);
+  assert.equal(parsed.skills.length, 1);
+  assert.equal(parsed.skills[0].supports.length, 1);
+  assert.equal(parsed.playstyle.archetype, 'One-Button Mapper');
+  assert.equal(parsed.playstyle.bossingWeight, 100);
+  assert.equal(parsed.playstyle.defenseWeight, 0);
+  assert.equal(parsed.playstyle.comboTolerance, 50);
+
+  const metrics = computeBuildMetrics(parsed);
+  assert.ok(Number.isFinite(metrics.life));
+  assert.ok(Number.isFinite(metrics.effectiveHp));
+  const plan = generateTreeOptimizationPlan(parsed, metrics);
+  assert.equal(plan.recommendedAnoint.notable, 'Subterfuge Mask');
+});
+
+test('normalizeGggCharacter extracts item base defences and weapon DPS from GGG properties array', () => {
+  const normalized = normalizeGggCharacter({
+    character: {
+      name: 'ArmouredHero',
+      class: 'Warrior',
+      ascendancyClass: 'Titan',
+      level: 91,
+      league: 'Standard',
+      equipment: [
+        {
+          id: 'chest1',
+          inventoryId: 'BodyArmour',
+          name: 'Iron Bastion',
+          baseType: 'Expert Vaal Cuirass',
+          frameType: 2,
+          ilvl: 82,
+          properties: [{ name: 'Armour', values: [['1450', 1]] }],
+          explicitMods: ['+110 to maximum Life'],
+        },
+        {
+          id: 'weap1',
+          inventoryId: 'Weapon',
+          name: 'Colossus Breaker',
+          baseType: 'Cultist Greathammer',
+          frameType: 2,
+          ilvl: 82,
+          properties: [
+            { name: 'Physical Damage', values: [['400-600', 1]] },
+            { name: 'Attacks per Second', values: [['1.20', 0]] },
+          ],
+          explicitMods: [],
+        },
+      ],
+      skills: [],
+    },
+  });
+
+  const chest = normalized.items.find((i) => i.slot === 'BodyArmour');
+  const weap = normalized.items.find((i) => i.slot === 'MainHand');
+  assert.equal(chest?.stats.armour, 1450);
+  assert.equal(chest?.stats.life, 110);
+  assert.equal(weap?.stats.physicalDps, 600);
 });

@@ -176,3 +176,29 @@ test('evaluates +5 Lightning wand as a clear Upgrade for caster fixture', () => 
   assert.ok(result.delta.mana > 0);
   assert.ok(result.highlights.length >= 1);
 });
+
+test('parses PoE 2 dual-resistance, dual-attribute, and Sceptre Spirit property lines accurately', () => {
+  const sceptre = `Item Class: Sceptres
+Rarity: Rare
+Sovereign Rod
+Rattling Sceptre
+--------
+Spirit: 100
+--------
+Item Level: 81
+--------
++42 to Spirit
++18% to Fire and Cold Resistances
++14% to Lightning and Chaos Resistances
++22 to Strength and Intelligence`;
+
+  const parsed = parsePoe2ClipboardItem(sceptre);
+  assert.equal(parsed.slot, 'MainHand');
+  assert.equal(parsed.stats.spirit, 142);
+  assert.equal(parsed.stats.fireRes, 18);
+  assert.equal(parsed.stats.coldRes, 18);
+  assert.equal(parsed.stats.lightningRes, 14);
+  assert.equal(parsed.stats.chaosRes, 14);
+  assert.equal(parsed.stats.strength, 22);
+  assert.equal(parsed.stats.intelligence, 22);
+});
