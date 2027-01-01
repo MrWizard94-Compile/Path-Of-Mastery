@@ -374,19 +374,25 @@ export function PassiveTreeCanvas({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    const nextZoom = Math.min(2.4, Math.max(0.45, Math.round(zoom * factor * 100) / 100));
-    if (nextZoom === zoom) return;
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      const nextZoom = Math.min(2.4, Math.max(0.45, Math.round(zoom * factor * 100) / 100));
+      if (nextZoom === zoom) return;
 
-    const { sx, sy, wx, wy } = screenToWorld(e.clientX, e.clientY);
-    setPan({
-      x: sx - wx * nextZoom,
-      y: sy - wy * nextZoom,
-    });
-    onZoomChange(nextZoom);
-  };
+      const { sx, sy, wx, wy } = screenToWorld(e.clientX, e.clientY);
+      setPan({
+        x: sx - wx * nextZoom,
+        y: sy - wy * nextZoom,
+      });
+      onZoomChange(nextZoom);
+    };
+    canvas.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onNativeWheel);
+  }, [zoom, screenToWorld, onZoomChange]);
 
   const hoveredNode = hoveredNodeId ? nodeMap.get(hoveredNodeId) || null : null;
   const activePreview =
@@ -405,7 +411,6 @@ export function PassiveTreeCanvas({
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseLeave}
-        onWheel={handleWheel}
         className={`block h-full w-full select-none ${
           isDragging ? 'cursor-grabbing' : hoveredNode ? 'cursor-pointer' : 'cursor-grab'
         }`}

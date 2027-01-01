@@ -3,7 +3,6 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { createServer as createViteServer } from 'vite';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -15,14 +14,14 @@ import {
   isAllowedRequestOrigin,
   renderOAuthCallbackHtml,
   saveSessionToken,
-} from './server/oauthHelpers';
+} from './server/oauthHelpers.ts';
 import {
   buildSystemPromptForPoe2,
   callExternalAiProvider,
   listConfiguredAiProviders,
-} from './server/aiProviders';
-import { readStore, writeStore } from './server/store';
-import { normalizeGggCharacter, parseBuildPlannerJson } from './src/lib/poe2Schema';
+} from './server/aiProviders.ts';
+import { readStore, writeStore } from './server/store.ts';
+import { normalizeGggCharacter, parseBuildPlannerJson } from './src/lib/poe2Schema.ts';
 import type {
   AiProviderInfo,
   BuildMetrics,
@@ -30,7 +29,7 @@ import type {
   Poe2Build,
   TreeSwapRecommendation,
   UpgradeEvaluation,
-} from './src/types/poe2';
+} from './src/types/poe2.ts';
 
 const POE_AUTHORIZE_URL = 'https://www.pathofexile.com/oauth/authorize';
 const POE_TOKEN_URL = 'https://www.pathofexile.com/oauth/token';
@@ -466,6 +465,7 @@ app.post('/api/game-data/sync', async (_req, res) => {
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
   if (process.env['NODE_ENV'] !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

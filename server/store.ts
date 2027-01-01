@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Poe2Build } from '../src/types/poe2';
+import type { Poe2Build } from '../src/types/poe2.ts';
 
 export interface LeagueMeta {
   lastCheckedAt: string;

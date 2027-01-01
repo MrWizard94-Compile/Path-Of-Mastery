@@ -1,4 +1,4 @@
-import type { ItemStats } from '../types/poe2';
+import type { ItemStats } from '../types/poe2.ts';
 
 export function emptyStats(partial: Partial<ItemStats> = {}): ItemStats {
   return {

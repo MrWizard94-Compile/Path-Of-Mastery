@@ -1,4 +1,4 @@
-import type { AiProviderInfo, BuildMetrics, ChatMessage, Poe2Build } from '../src/types/poe2';
+import type { AiProviderInfo, BuildMetrics, ChatMessage, Poe2Build } from '../src/types/poe2.ts';
 
 export function listConfiguredAiProviders(): AiProviderInfo[] {
   const providers: AiProviderInfo[] = [

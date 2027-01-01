@@ -1,6 +1,6 @@
-import type { ItemSlot, PassiveNode, Poe2Build, PoeItem, SkillSetup } from '../types/poe2';
-import { EMBLEM_URLS, emptyStats } from './stats';
-import { extractStatsFromModLines } from './itemParser';
+import type { ItemSlot, PassiveNode, Poe2Build, PoeItem, SkillSetup } from '../types/poe2.ts';
+import { EMBLEM_URLS, emptyStats } from './stats.ts';
+import { extractStatsFromModLines } from './itemParser.ts';
 
 function pickEmblem(className: string, ascendancy: string): string {
   const key = `${className} ${ascendancy}`.toLowerCase();

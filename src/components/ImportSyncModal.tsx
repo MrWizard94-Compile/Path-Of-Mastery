@@ -107,17 +107,31 @@ export function ImportSyncModal({
       }
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+
     window.addEventListener('message', handleMessage);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('message', handleMessage);
+      window.removeEventListener('keydown', handleKeyDown);
       stopPolling();
     };
-  }, [open]);
+  }, [open, initialTab, onClose]);
 
   if (!open) return null;
 
   const handleConnectPoe = async () => {
     setApiError(null);
+    if (authStatus && !authStatus.oauthConfigured) {
+      setApiError(
+        'POE_CLIENT_ID & POE_CLIENT_SECRET are not configured in server environment variables yet. Add them in your server secrets or switch to BuildPlanner JSON import.',
+      );
+      return;
+    }
     setConnecting(true);
     try {
       const res = await fetch('/api/auth/url', { credentials: 'include' });
@@ -198,12 +212,26 @@ export function ImportSyncModal({
 
   const handleCopyExport = async () => {
     if (!activeBuild) return;
+    const text = JSON.stringify(activeBuild, null, 2);
     try {
-      await navigator.clipboard.writeText(JSON.stringify(activeBuild, null, 2));
+      await navigator.clipboard.writeText(text);
       setCopiedExport(true);
       window.setTimeout(() => setCopiedExport(false), 2000);
     } catch {
-      // fallback ignore
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        setCopiedExport(true);
+        window.setTimeout(() => setCopiedExport(false), 2000);
+      } catch {
+        // ignore if both clipboard APIs are blocked
+      }
     }
   };
 
@@ -224,6 +252,9 @@ export function ImportSyncModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-sync-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-2xl rounded-lg border border-[#2D323E] bg-[#14161B] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#272B35] px-6 py-4">

@@ -8,8 +8,8 @@ import type {
   PoeItem,
   UpgradeDelta,
   UpgradeEvaluation,
-} from '../types/poe2';
-import { emptyStats } from './stats';
+} from '../types/poe2.ts';
+import { emptyStats } from './stats.ts';
 
 const ITEM_CLASS_TO_SLOT: Record<string, ItemSlot> = {
   wands: 'MainHand',

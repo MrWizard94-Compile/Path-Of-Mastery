@@ -106,11 +106,22 @@ export function OverviewView({
     try {
       const token = await encodeBuildToShareParam(build);
       const url = `${window.location.origin}/?b=${encodeURIComponent(token)}`;
-      await navigator.clipboard.writeText(url);
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
       setCopiedShareLink(true);
       window.setTimeout(() => setCopiedShareLink(false), 2400);
     } catch {
-      // Clipboard write unavailable
+      // Share link encoding unavailable
     }
   };
 
