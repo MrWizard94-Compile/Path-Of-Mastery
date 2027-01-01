@@ -97,6 +97,7 @@ export function AiAdvisorView({
         try {
           const resp = await fetch('/api/ai/chat-external', {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               build,

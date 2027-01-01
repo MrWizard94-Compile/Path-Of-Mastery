@@ -42,14 +42,16 @@ export function CreateBuildModal({
     e.preventDefault();
     setSubmitting(true);
     try {
-      const created = createScratchPoe2Build({
-        characterName,
-        className,
-        ascendancy,
-        level,
-        campaignStage,
+      const created = createScratchPoe2Build(
+        {
+          characterName,
+          className,
+          ascendancy,
+          level,
+          campaignStage,
+        },
         officialTree,
-      });
+      );
       await onCreateBuild(created, campaignStage);
       setCharacterName('');
       onClose();

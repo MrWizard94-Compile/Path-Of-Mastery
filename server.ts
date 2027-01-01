@@ -50,7 +50,7 @@ function getPoeUserAgent(): string {
   const safeClient = rawClient.replace(/[^a-zA-Z0-9._-]/g, '') || 'pathofmastery';
   const rawContact = (process.env['POE_CONTACT_EMAIL'] || 'contact@pathofmastery.gg').trim();
   const safeContact = rawContact.replace(/[\r\n<>]/g, '') || 'contact@pathofmastery.gg';
-  return `OAuth ${safeClient}/1.0.0 (contact: ${safeContact})`;
+  return `OAuth ${safeClient}/1.0.0 (contact: ${safeContact}) PathOfMastery`;
 }
 
 const IS_PRODUCTION = process.env['NODE_ENV'] === 'production';
@@ -100,6 +100,23 @@ function requireSameOriginIfBrowser(req: express.Request, res: express.Response)
     return false;
   }
   return true;
+}
+
+function isLoopbackIp(ip: string | undefined): boolean {
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+/**
+ * Public https spends an AI key only after a Path of Exile session.
+ * Loopback may use the proxy without that session when APP_URL is not https.
+ */
+function requirePoeSessionForAi(req: express.Request, res: express.Response): boolean {
+  const publicHttps = (process.env['APP_URL'] || '').startsWith('https://');
+  const session = getSessionEntry(req.cookies?.[SESSION_COOKIE_NAME] as string | undefined);
+  if (session) return true;
+  if (!publicHttps && isLoopbackIp(req.ip)) return true;
+  res.status(401).json({ error: 'Connect a Path of Exile account before using the AI proxy.' });
+  return false;
 }
 
 app.get('/api/health', (_req, res) => {
@@ -553,6 +570,7 @@ app.get('/api/ai/providers', (_req, res) => {
 
 app.post('/api/ai/narrate-item', aiRateLimiter, async (req, res) => {
   if (!requireSameOriginIfBrowser(req, res)) return;
+  if (!requirePoeSessionForAi(req, res)) return;
   const build = req.body?.build as Poe2Build | undefined;
   const metrics = req.body?.metrics as BuildMetrics | undefined;
   const evaluation = req.body?.evaluation as UpgradeEvaluation | undefined;
@@ -594,6 +612,7 @@ Computed Deltas: Phys/Ele Pool ${Number(evaluation.delta.physPoolDelta || 0)}, S
 
 app.post('/api/ai/narrate-tree', aiRateLimiter, async (req, res) => {
   if (!requireSameOriginIfBrowser(req, res)) return;
+  if (!requirePoeSessionForAi(req, res)) return;
   const build = req.body?.build as Poe2Build | undefined;
   const metrics = req.body?.metrics as BuildMetrics | undefined;
   const swaps = Array.isArray(req.body?.swaps)
@@ -626,6 +645,7 @@ app.post('/api/ai/narrate-tree', aiRateLimiter, async (req, res) => {
 
 app.post('/api/ai/chat-external', aiRateLimiter, async (req, res) => {
   if (!requireSameOriginIfBrowser(req, res)) return;
+  if (!requirePoeSessionForAi(req, res)) return;
   const build = req.body?.build as Poe2Build | undefined;
   const metrics = req.body?.metrics as BuildMetrics | undefined;
   const history = Array.isArray(req.body?.history)
@@ -657,63 +677,31 @@ app.post('/api/ai/chat-external', aiRateLimiter, async (req, res) => {
 });
 
 // ============================================================================
-// 5. Live PoE 2 League Metadata Check (Static Game Bundle Served from /public/game-data/)
+// 5. Pinned game data. Live league listing needs service:leagues, which is not requested.
 // ============================================================================
 app.get('/api/game-data/leagues', (_req, res) => {
   const store = readStore();
-  res.json({ meta: store.leagueMeta });
+  res.json({
+    meta: store.leagueMeta,
+    note: 'Live leagues are not fetched. The passive tree stays pinned to the 1.0.1 export.',
+  });
 });
 
 app.post('/api/game-data/sync', syncRateLimiter, async (req, res) => {
   if (!requireSameOriginIfBrowser(req, res)) return;
-  let liveLeagues = readStore().leagueMeta.liveLeagues;
-  let syncedLive = false;
-
-  const leagueCooldown = gggRateLimiter.getRetryAfterSeconds('poe-leagues');
-  if (leagueCooldown === 0) {
-    try {
-      const resp = await fetchWithTimeout(
-        `${POE_API_BASE}/league?type=main&realm=poe2`,
-        {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': getPoeUserAgent(),
-          },
-        },
-        5000,
-      );
-      gggRateLimiter.recordResponse('poe-leagues', resp.headers, resp.status);
-      if (resp.ok) {
-        const data = await readResponseJsonWithLimit<
-          { leagues?: { id?: string }[] } | { id?: string }[]
-        >(resp, GGG_MAX_RESPONSE_BYTES);
-        const list = Array.isArray(data) ? data : data.leagues || [];
-        const names = list.map((l) => l.id).filter((n): n is string => Boolean(n));
-        if (names.length > 0) {
-          liveLeagues = names.slice(0, 8);
-          syncedLive = true;
-        }
-      }
-    } catch {
-      // Graceful fallback if live league API is unreachable
-    }
-  }
-
   const meta = await withStoreLock((store) => {
     store.leagueMeta = {
       lastCheckedAt: new Date().toISOString(),
-      liveLeagues,
+      liveLeagues: [],
     };
     writeStore(store);
     return store.leagueMeta;
   });
 
   res.json({
-    syncedLive,
+    syncedLive: false,
     meta,
-    note: syncedLive
-      ? 'Synced active Path of Exile 2 leagues directly from api.pathofexile.com.'
-      : 'Verified against versioned Path of Exile 2 data bundle.',
+    note: 'Live leagues are not fetched. GET /league needs the service:leagues scope, which this app does not request. The passive tree stays pinned to 1.0.1.',
   });
 });
 

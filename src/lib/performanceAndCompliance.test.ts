@@ -263,7 +263,13 @@ test('Official 5,629-node PoE 2 1.0.1 tree sustains < 0.2ms spatial hit-test, <=
   const showcase = createBloodMageShowcaseBuild(bundle);
 
   const grid = buildSpatialGrid(showcase.passiveNodes);
-  const spec = computeStaticLayerSpec(showcase.passiveNodes, 2);
+  const spec = computeStaticLayerSpec(
+    bundle.bounds.minX,
+    bundle.bounds.maxX,
+    bundle.bounds.minY,
+    bundle.bounds.maxY,
+    2,
+  );
   assert.ok(spec.width <= 4096 && spec.height <= 4096, `Static layer exceeded 4096px: ${spec.width}x${spec.height}`);
 
   const sampleTargets = showcase.passiveNodes.filter((n) => n.kind === 'Notable').slice(0, 200);
@@ -281,7 +287,7 @@ test('Official 5,629-node PoE 2 1.0.1 tree sustains < 0.2ms spatial hit-test, <=
 
   const t1 = performance.now();
   for (const node of unallocated) {
-    const preview = previewPassiveNodeToggle(showcase, node.id, { mode: 'strict', campaignStage: 'maps' }, baseMetrics, graph);
+    const preview = previewPassiveNodeToggle(showcase, node.id, { mode: 'strict', campaignStage: 'maps' }, graph, baseMetrics);
     assert.ok(preview);
   }
   const previewAvgMs = (performance.now() - t1) / unallocated.length;

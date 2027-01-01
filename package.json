@@ -1,11 +1,12 @@
 {
-  "name": "react-example",
+  "name": "path-of-mastery",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Path of Exile 2 build workbench. Calculates only what can be checked. Not affiliated with Grinding Gear Games.",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

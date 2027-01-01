@@ -1,6 +1,5 @@
 {
   "name": "Path Of Mastery — Path of Exile 2 Build Workbench",
-  "description": "Import and sync Path of Exile 2 characters via the official PoE 2 API or native BuildPlanner JSON, analyze item upgrades, optimize passive skill trees for your playstyle with your own AI subscriptions, and browse updated PoE 2 mechanics and gems.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "description": "Import a Path of Exile 2 character or a Path of Mastery JSON build, compare parsed item stats, and inspect the pinned 1.0.1 passive tree. Strict numbers are checked. Projected estimates are labeled separately. Not affiliated with Grinding Gear Games.",
+  "requestFramePermissions": []
 }

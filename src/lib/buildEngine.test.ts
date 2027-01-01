@@ -987,9 +987,9 @@ test('Ascendancy Modifier Hook Registry covers all 10 classes / 27 Ascendancies,
   );
 });
 
-test('Lv. 70 Blood Mage showcase uses Conquerors of Wraeclast (1.0), Convalescence, and effective capped vs uncapped resistances', () => {
+test('Lv. 70 Blood Mage showcase uses Conquerors of Wraeclast (1.0.1), Convalescence, and effective capped vs uncapped resistances', () => {
   const showcase = createBloodMageShowcaseBuild();
-  assert.equal(showcase.league, 'Conquerors of Wraeclast (1.0)');
+  assert.equal(showcase.league, 'Conquerors of Wraeclast (1.0.1)');
   assert.ok(showcase.skills.some((s) => s.gemName === 'Convalescence'));
   assert.ok(!showcase.skills.some((s) => s.gemName === 'Grim Feast'));
 
@@ -1038,9 +1038,9 @@ test('Official GGG PoE 2 1.0.1 passive tree bundle has 5,629 real nodes, curved 
   assert.equal(bundle.patchVersion, '1.0.1');
   assert.equal(bundle.commitSha, '1a72b08b75823aae3110523a81f164a99511e7e7');
   assert.ok(bundle.nodes.length >= 5000, `Expected >= 5000 nodes, got ${bundle.nodes.length}`);
-  assert.ok(bundle.arcs.length >= 3000, `Expected >= 3000 curved arcs, got ${bundle.arcs.length}`);
-  assert.ok(bundle.stats.keystones >= 30);
-  assert.ok(bundle.stats.anointableNotables >= 900);
+  assert.ok(Object.keys(bundle.arcs).length >= 3000, `Expected >= 3000 curved arcs, got ${Object.keys(bundle.arcs).length}`);
+  assert.ok(bundle.stats.keystoneCount >= 30);
+  assert.ok(bundle.stats.recipeCount >= 900);
   assert.equal(bundle.nodes.some((n) => n.id === 'root'), false);
   assert.equal(bundle.classStarts.Witch, '54447');
   assert.equal(bundle.ascendancyStarts['Blood Mage'], '59822');
