@@ -5,25 +5,33 @@
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-obsidian: #0D0E11;
-  --color-basalt: #14161B;
-  --color-slate-surface: #1B1E25;
-  --color-hairline: #272B35;
-  --color-brass: #C89B54;
-  --color-brass-bright: #DFB46B;
-  --color-parchment: #E6E2D8;
-  --color-ash: #969187;
-  --color-crimson: #C2414B;
-  --color-jade: #3B9E6D;
-  --color-arcane: #4B8FD6;
+  --color-obsidian: #090A0F;
+  --color-basalt: #0F121A;
+  --color-slate-surface: #171B26;
+  --color-hairline: #2B3142;
+  --color-brass: #F0C165;
+  --color-brass-bright: #F7D488;
+  --color-verisium: #22D3EE;
+  --color-parchment: #ECE8DF;
+  --color-ash: #9AA0B0;
+  --color-crimson: #F43F5E;
+  --color-jade: #34D399;
+  --color-violet: #A855F7;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #0D0E11;
-    color: #E6E2D8;
+    background-color: #090A0F;
+    color: #ECE8DF;
     color-scheme: dark;
+  }
+
+  body {
+    background-color: #090A0F;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -12%, rgba(240, 193, 101, 0.08), transparent 65%),
+      radial-gradient(ellipse 55% 40% at 88% 8%, rgba(34, 211, 238, 0.05), transparent 60%);
   }
 
   h1, h2, .font-display {
@@ -34,22 +42,120 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+
+  :focus-visible {
+    outline: 2px solid #F0C165;
+    outline-offset: 2px;
+  }
 }
 
-/* Refined dark scrollbars */
+/* Non-clipping chamfered background layer (applied ONLY to decorative pointer-events-none backdrops) */
+.vaal-chamfer-bg {
+  clip-path: polygon(
+    10px 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px),
+    0 10px
+  );
+}
+
+/* Strictly GPU-composited animations (transform & opacity only) */
+@keyframes astrolabe-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes astrolabe-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes vaal-scan-sweep {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(220%);
+    opacity: 0;
+  }
+}
+
+@keyframes vaal-soft-pulse {
+  0%, 100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.fx-astrolabe-cw {
+  animation: astrolabe-spin-slow 90s linear infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.fx-astrolabe-ccw {
+  animation: astrolabe-spin-reverse 64s linear infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.fx-scan-sweep {
+  animation: vaal-scan-sweep 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.fx-soft-pulse {
+  animation: vaal-soft-pulse 3.2s ease-in-out infinite;
+  will-change: opacity;
+}
+
+/* FX: Low disables ambient motion cleanly */
+[data-fx='low'] .fx-astrolabe-cw,
+[data-fx='low'] .fx-astrolabe-ccw,
+[data-fx='low'] .fx-scan-sweep,
+[data-fx='low'] .fx-soft-pulse {
+  animation: none !important;
+}
+
+/* Refined obsidian scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #0D0E11;
+  background: #090A0F;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2A2E38;
+  background: #2C3344;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3C4250;
+  background: #444E66;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -57,5 +163,6 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

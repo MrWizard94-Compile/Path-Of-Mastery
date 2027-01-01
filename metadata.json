@@ -1,5 +1,5 @@
 {
   "name": "Path Of Mastery — Path of Exile 2 Build Workbench",
-  "description": "Import a Path of Exile 2 character or a Path of Mastery JSON build, compare parsed item stats, and inspect the pinned 1.0.1 passive tree. Skill DPS and effective HP are not calculated. Not affiliated with Grinding Gear Games.",
+  "description": "Import a Path of Exile 2 character or a Path of Mastery JSON build, compare parsed item stats, and inspect the pinned 1.0.1 passive tree. Strict numbers are checked. Projected estimates are labeled separately. Not affiliated with Grinding Gear Games.",
   "requestFramePermissions": []
 }

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type express from 'express';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING_STATES = 1000;
@@ -37,16 +38,56 @@ export function getExpectedOrigin(): string {
   return new URL(getAppUrl()).origin;
 }
 
+export function isHttpsRequest(req: Pick<express.Request, 'secure' | 'headers'>): boolean {
+  if (req.secure) return true;
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return forwardedProto === 'https';
+}
+
+/**
+ * Guardrail #3: HttpOnly; SameSite=Lax (with Secure ONLY over HTTPS, and NO Partitioned attribute)
+ * so local HTTP dev & Playwright HTTP sessions never silently drop OAuth cookies.
+ */
+export function buildOAuthCookieOptions(
+  req: Pick<express.Request, 'secure' | 'headers'>,
+  cookiePath: '/' | '/auth/callback',
+  maxAge?: number,
+) {
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: isHttpsRequest(req),
+    path: cookiePath,
+    ...(maxAge !== undefined ? { maxAge } : {}),
+  };
+}
+
+/**
+ * Enforces exact `new URL().origin` matching (no substring or scheme-less host bypass).
+ */
 export function isAllowedRequestOrigin(
   originHeader: string | undefined,
   hostHeader?: string | undefined,
+  requestProtocol?: string | undefined,
 ): boolean {
   if (!originHeader) return false;
-  if (originHeader === getExpectedOrigin()) return true;
-  if (hostHeader) {
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(originHeader);
+  } catch {
+    return false;
+  }
+  if (parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') {
+    return false;
+  }
+  const normalizedOrigin = parsedOrigin.origin;
+  if (normalizedOrigin === getExpectedOrigin()) return true;
+
+  if (hostHeader && /^[A-Za-z0-9.:-]+$/.test(hostHeader)) {
+    const scheme = requestProtocol === 'https' ? 'https' : parsedOrigin.protocol.replace(':', '');
     try {
-      const parsedOrigin = new URL(originHeader);
-      if (parsedOrigin.host === hostHeader) return true;
+      const expectedHostOrigin = new URL(`${scheme}://${hostHeader}`).origin;
+      if (normalizedOrigin === expectedHostOrigin) return true;
     } catch {
       return false;
     }
@@ -102,6 +143,7 @@ export function consumeOAuthStateWithPkce(
   if (!incomingState || !cookieNonce) return { valid: false };
   const entry = pendingStates.get(incomingState);
   if (!entry) return { valid: false };
+  // Strictly single-use PKCE state: delete immediately before comparing
   pendingStates.delete(incomingState);
   if (entry.expiresAt <= Date.now()) return { valid: false };
 
