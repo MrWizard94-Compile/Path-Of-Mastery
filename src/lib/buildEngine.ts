@@ -1,9 +1,11 @@
 import type {
   BuildMetrics,
+  PassiveNodePreviewDelta,
   Poe2Build,
   TreeOptimizationPlan,
   TreeSwapRecommendation,
 } from '../types/poe2';
+import { extractStatsFromModLines } from './itemParser';
 
 /**
  * Computes complete PoE 2 character sheet metrics (Life, ES, Mana, Spirit, Resists, EHP, DPS, Weaknesses)
@@ -42,6 +44,23 @@ export function computeBuildMetrics(build: Poe2Build): BuildMetrics {
   }
 
   const allocatedNodes = build.passiveNodes.filter((n) => n.allocated);
+  for (const node of allocatedNodes) {
+    const nodeStats = extractStatsFromModLines(node.stats);
+    lifeFromGear += nodeStats.life;
+    esFromGear += nodeStats.energyShield;
+    manaFromGear += nodeStats.mana;
+    armour += nodeStats.armour;
+    evasion += nodeStats.evasion;
+    spiritFromGear += nodeStats.spirit;
+    fireRes += nodeStats.fireRes;
+    coldRes += nodeStats.coldRes;
+    lightningRes += nodeStats.lightningRes;
+    chaosRes += nodeStats.chaosRes;
+    strength += nodeStats.strength;
+    dexterity += nodeStats.dexterity;
+    intelligence += nodeStats.intelligence;
+  }
+
   const hasCI = allocatedNodes.some((n) => n.name.toLowerCase().includes('chaos inoculation'));
   const hasMoM = allocatedNodes.some((n) => n.name.toLowerCase().includes('mind over matter'));
   const hasEB = allocatedNodes.some((n) => n.name.toLowerCase().includes('eldritch battery'));
@@ -84,9 +103,11 @@ export function computeBuildMetrics(build: Poe2Build): BuildMetrics {
   const effectiveHp = Math.round(rawPool * (eleMitigationFactor * 0.55) + totalArmour * 0.35 + totalEvasion * 0.38);
 
   const primarySkill = [...build.skills]
-    .filter((s) => s.category === 'Active')
+    .filter((s) => s.category === 'Active' && s.estimatedDps > 0)
     .sort((a, b) => b.estimatedDps - a.estimatedDps)[0];
-  const primaryDps = Math.round((primarySkill?.estimatedDps || 45000) * (1 + (offenseNodes - 4) * 0.04));
+  const primaryDps = primarySkill
+    ? Math.round(primarySkill.estimatedDps * (1 + (offenseNodes - 4) * 0.04))
+    : 0;
 
   const allocatedPassives = allocatedNodes.reduce((sum, n) => sum + n.pointCost, 0);
   const weaponSet1Passives = allocatedNodes.filter((n) => n.weaponSet === 'Set I').reduce((sum, n) => sum + n.pointCost, 0);
@@ -139,6 +160,49 @@ export function computeBuildMetrics(build: Poe2Build): BuildMetrics {
     weaponSet2Passives,
     weaknesses,
     strengths,
+  };
+}
+
+/**
+ * Pure off-thread-safe calculation for hovering over a passive node on the Canvas:
+ * simulates toggling the node (allocate <-> refund) and returns exact stat deltas.
+ */
+export function previewPassiveNodeToggle(
+  build: Poe2Build,
+  nodeId: string,
+): PassiveNodePreviewDelta | null {
+  const target = build.passiveNodes.find((n) => n.id === nodeId);
+  if (!target || target.kind === 'Start') return null;
+
+  const before = computeBuildMetrics(build);
+  const simulatedBuild: Poe2Build = {
+    ...build,
+    passiveNodes: build.passiveNodes.map((n) =>
+      n.id === nodeId ? { ...n, allocated: !n.allocated } : n,
+    ),
+  };
+  const after = computeBuildMetrics(simulatedBuild);
+
+  const dpsDelta = after.primaryDps - before.primaryDps;
+  const dpsDeltaPct =
+    before.primaryDps > 0
+      ? Math.round((dpsDelta / before.primaryDps) * 1000) / 10
+      : 0;
+
+  return {
+    nodeId,
+    action: target.allocated ? 'refund' : 'allocate',
+    dpsDelta,
+    dpsDeltaPct,
+    ehpDelta: after.effectiveHp - before.effectiveHp,
+    lifeDelta: after.life - before.life,
+    esDelta: after.energyShield - before.energyShield,
+    manaDelta: after.mana - before.mana,
+    spiritDelta: after.spiritTotal - before.spiritTotal,
+    fireResDelta: after.resistances.fire - before.resistances.fire,
+    coldResDelta: after.resistances.cold - before.resistances.cold,
+    lightningResDelta: after.resistances.lightning - before.resistances.lightning,
+    chaosResDelta: after.resistances.chaos - before.resistances.chaos,
   };
 }
 
@@ -282,7 +346,7 @@ export function generateTreeOptimizationPlan(
     swaps,
     recommendedAnoint,
     weaponSetTip,
-    providerUsed: 'ExileForge Built-in Theorycraft Engine',
+    providerUsed: 'Path Of Mastery Built-in Theorycraft Engine',
   };
 }
 
@@ -355,7 +419,9 @@ export function generateBuiltInChatAdvice(
     lines.push(
       `Tuned for **${ps.archetype}** focusing on **${ps.contentFocus}** (${ps.bossingWeight}% Bossing / ${ps.defenseWeight}% Defense).`,
     );
-    lines.push(`- **Est. Primary DPS:** ${metrics.primaryDps.toLocaleString()} · **Effective HP:** ${metrics.effectiveHp.toLocaleString()} · **Spirit:** ${metrics.spiritReserved}/${metrics.spiritTotal}`);
+    lines.push(
+      `- **Est. Primary DPS:** ${metrics.primaryDps > 0 ? metrics.primaryDps.toLocaleString() : 'Not reported'} · **Effective HP:** ${metrics.effectiveHp.toLocaleString()} · **Spirit:** ${metrics.spiritReserved}/${metrics.spiritTotal}`,
+    );
     if (metrics.weaknesses.length > 0) {
       lines.push(`- **Top Bottleneck:** ${metrics.weaknesses[0]}`);
     }

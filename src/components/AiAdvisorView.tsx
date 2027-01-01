@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bot, Send, Trash2 } from 'lucide-react';
 import type { AiProviderInfo, BuildMetrics, ChatMessage, Poe2Build } from '../types/poe2';
+import { generateBuiltInChatInWorker } from '../engine/workerClient';
 import { RichText } from './RichText';
 
 interface AiAdvisorViewProps {
@@ -32,30 +33,36 @@ export function AiAdvisorView({
   const [error, setError] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const storageKey = `pom_chat_${build.id}`;
+
   useEffect(() => {
-    let active = true;
     setLoadingHistory(true);
-    fetch(`/api/ai/chat/${encodeURIComponent(build.id)}`)
-      .then((r) => r.json())
-      .then((data: { messages?: ChatMessage[] }) => {
-        if (active) setMessages(data.messages || []);
-      })
-      .catch(() => {
-        if (active) setMessages([]);
-      })
-      .finally(() => {
-        if (active) setLoadingHistory(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [build.id]);
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      const parsed = saved ? (JSON.parse(saved) as ChatMessage[]) : [];
+      setMessages(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setMessages([]);
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [storageKey]);
 
   useEffect(() => {
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
     }
   }, [messages.length]);
+
+  const persistMessages = (next: ChatMessage[]) => {
+    const trimmedList = next.slice(-40);
+    setMessages(trimmedList);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(trimmedList));
+    } catch {
+      // ignore quota errors
+    }
+  };
 
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim();
@@ -65,17 +72,59 @@ export function AiAdvisorView({
     }
     setError(null);
     setSending(true);
+
+    const userMsg: ChatMessage = {
+      id: `msg-u-${Date.now()}`,
+      role: 'user',
+      content: trimmed,
+      timestamp: new Date().toISOString(),
+    };
+
     try {
-      const resp = await fetch(`/api/ai/chat/${encodeURIComponent(build.id)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: trimmed, providerId: selectedProvider }),
-      });
-      const data = (await resp.json()) as { messages?: ChatMessage[]; error?: string };
-      if (!resp.ok || !data.messages) {
-        throw new Error(data.error || 'Advisor request failed.');
+      let replyContent = '';
+      let providerUsed = 'Path Of Mastery Built-in Theorycraft Engine (Client Worker)';
+
+      if (selectedProvider === 'built-in') {
+        replyContent = await generateBuiltInChatInWorker(build, trimmed);
+      } else {
+        try {
+          const resp = await fetch('/api/ai/chat-external', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              build,
+              metrics,
+              history: messages.slice(-8),
+              message: trimmed,
+              providerId: selectedProvider,
+            }),
+          });
+          const data = (await resp.json()) as {
+            reply?: string;
+            providerUsed?: string;
+            error?: string;
+          };
+          if (!resp.ok || !data.reply) {
+            throw new Error(data.error || 'External AI provider did not respond.');
+          }
+          replyContent = data.reply;
+          providerUsed = data.providerUsed || selectedProvider;
+        } catch {
+          replyContent =
+            (await generateBuiltInChatInWorker(build, trimmed)) +
+            '\n\n*(Selected external AI provider did not respond; answered client-side with the Built-in PoE 2 Theorycraft Engine.)*';
+        }
       }
-      setMessages(data.messages);
+
+      const assistantMsg: ChatMessage = {
+        id: `msg-a-${Date.now() + 1}`,
+        role: 'assistant',
+        content: replyContent,
+        providerUsed,
+        timestamp: new Date().toISOString(),
+      };
+
+      persistMessages([...messages, userMsg, assistantMsg]);
       setInput('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to send message.');
@@ -84,9 +133,8 @@ export function AiAdvisorView({
     }
   };
 
-  const handleClearChat = async () => {
-    await fetch(`/api/ai/chat/${encodeURIComponent(build.id)}`, { method: 'DELETE' });
-    setMessages([]);
+  const handleClearChat = () => {
+    persistMessages([]);
   };
 
   return (

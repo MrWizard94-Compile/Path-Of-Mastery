@@ -40,9 +40,13 @@ export function listConfiguredAiProviders(): AiProviderInfo[] {
     {
       id: 'custom',
       label: 'Custom OpenAI-Compatible',
-      model: process.env['CUSTOM_AI_MODEL'] || 'custom-model',
-      configured: Boolean(process.env['CUSTOM_AI_BASE_URL'] && process.env['CUSTOM_AI_API_KEY']),
-      envVarHint: 'CUSTOM_AI_BASE_URL + CUSTOM_AI_API_KEY',
+      model: process.env['CUSTOM_AI_MODEL'] || 'Not set',
+      configured: Boolean(
+        process.env['CUSTOM_AI_BASE_URL'] &&
+          process.env['CUSTOM_AI_API_KEY'] &&
+          process.env['CUSTOM_AI_MODEL'],
+      ),
+      envVarHint: 'CUSTOM_AI_BASE_URL + CUSTOM_AI_API_KEY + CUSTOM_AI_MODEL',
     },
   ];
   return providers;
@@ -65,7 +69,7 @@ export function buildSystemPromptForPoe2(build: Poe2Build, metrics: BuildMetrics
     .map((n) => `${n.name} (${n.weaponSet})`)
     .join(', ');
 
-  return `You are an expert Path of Exile 2 (Patch 0.2.x / Dawn of the Hunt) build advisor inside ExileForge.
+  return `You are an expert Path of Exile 2 (Patch 0.2.x / Dawn of the Hunt) build advisor inside Path Of Mastery.
 CRITICAL RULES:
 - Use Path of Exile 2 mechanics ONLY (Spirit reservations, direct Support Gem sockets in Skill Gems with unique-per-build rule, Dual Weapon Set passive specialization, Dodge Roll i-frames, Armour Break, Heavy Stun/Freeze/Electrocute thresholds, Runes & Soul Cores).
 - NEVER reference Path of Building (PoB) or PoE 1 armour link mechanics.
@@ -74,10 +78,10 @@ CRITICAL RULES:
 
 ACTIVE CHARACTER:
 - Name: ${build.characterName} | Class: ${build.className} (${build.ascendancy}) | Level: ${build.level} | League: ${build.league}
-- Stats: Life ${metrics.life}, ES ${metrics.energyShield}, Mana ${metrics.mana}, EHP ${metrics.effectiveHp}, Est. DPS ${metrics.primaryDps}
+- Stats: Life ${metrics.life}, ES ${metrics.energyShield}, Mana ${metrics.mana}, EHP ${metrics.effectiveHp}, Est. DPS ${metrics.primaryDps > 0 ? metrics.primaryDps : 'Not reported'}
 - Spirit: ${metrics.spiritReserved}/${metrics.spiritTotal} (${metrics.spiritAvailable} available)
 - Resistances: Fire ${metrics.resistances.fire}%, Cold ${metrics.resistances.cold}%, Lightning ${metrics.resistances.lightning}%, Chaos ${metrics.resistances.chaos}%
-- Amulet Anoint: ${build.anointName}
+- Amulet Anoint: ${build.anointName || 'None'}
 - Weaknesses detected: ${metrics.weaknesses.join('; ') || 'None critical'}
 
 PLAYSTYLE PROFILE:
@@ -171,7 +175,7 @@ export async function callExternalAiProvider(
         headers: {
           Authorization: `Bearer ${process.env['OPENROUTER_API_KEY']}`,
           'Content-Type': 'application/json',
-          'X-Title': 'ExileForge PoE 2 Workbench',
+          'X-Title': 'Path Of Mastery PoE 2 Workbench',
         },
         body: JSON.stringify({
           model,
@@ -203,9 +207,14 @@ export async function callExternalAiProvider(
       if (text) return { text, providerLabel: `Ollama (${model})` };
     }
 
-    if (providerId === 'custom' && process.env['CUSTOM_AI_BASE_URL'] && process.env['CUSTOM_AI_API_KEY']) {
+    if (
+      providerId === 'custom' &&
+      process.env['CUSTOM_AI_BASE_URL'] &&
+      process.env['CUSTOM_AI_API_KEY'] &&
+      process.env['CUSTOM_AI_MODEL']
+    ) {
       const baseUrl = process.env['CUSTOM_AI_BASE_URL'].replace(/\/+$/, '');
-      const model = process.env['CUSTOM_AI_MODEL'] || 'default';
+      const model = process.env['CUSTOM_AI_MODEL'];
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         signal: controller.signal,

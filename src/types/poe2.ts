@@ -124,7 +124,7 @@ export interface Poe2Build {
   className: string;
   ascendancy: string;
   level: number;
-  source: 'GGG API Sync' | 'BuildPlanner JSON' | 'Curated Template';
+  source: 'GGG API Sync' | 'BuildPlanner JSON';
   lastSyncedAt: string;
   emblemUrl: string;
   baseAttributes: {
@@ -218,6 +218,22 @@ export interface TreeOptimizationPlan {
   };
   weaponSetTip: string;
   providerUsed: string;
+}
+
+export interface PassiveNodePreviewDelta {
+  nodeId: string;
+  action: 'allocate' | 'refund';
+  dpsDelta: number;
+  dpsDeltaPct: number;
+  ehpDelta: number;
+  lifeDelta: number;
+  esDelta: number;
+  manaDelta: number;
+  spiritDelta: number;
+  fireResDelta: number;
+  coldResDelta: number;
+  lightningResDelta: number;
+  chaosResDelta: number;
 }
 
 export interface CompendiumGem {

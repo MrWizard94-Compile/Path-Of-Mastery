@@ -2,16 +2,18 @@ import { useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, CheckCircle2, ClipboardPaste, Minus, Sparkles } from 'lucide-react';
 import type {
   AiProviderInfo,
+  BuildMetrics,
   ItemSlot,
   Poe2Build,
   PoeItem,
   UpgradeEvaluation,
 } from '../types/poe2';
-import { SAMPLE_CLIPBOARD_ITEMS } from '../data/poe2Compendium';
+import { evaluateItemInWorker } from '../engine/workerClient';
 import { RichText } from './RichText';
 
 interface ItemUpgradeViewProps {
   build: Poe2Build;
+  metrics: BuildMetrics;
   initialSlot?: ItemSlot;
   providers: AiProviderInfo[];
   selectedProvider: AiProviderInfo['id'];
@@ -47,13 +49,14 @@ function deltaTone(val: number): string {
 
 export function ItemUpgradeView({
   build,
+  metrics,
   initialSlot,
   providers,
   selectedProvider,
   onSelectProvider,
   onEquipCandidate,
 }: ItemUpgradeViewProps) {
-  const [rawText, setRawText] = useState(SAMPLE_CLIPBOARD_ITEMS[0].rawText);
+  const [rawText, setRawText] = useState('');
   const [targetSlot, setTargetSlot] = useState<ItemSlot | ''>(initialSlot || '');
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,27 +67,44 @@ export function ItemUpgradeView({
     setError(null);
     setEquippedNotice(false);
     if (!rawText.trim()) {
-      setError('Paste a Path of Exile 2 item (Ctrl+C in game) or pick a sample item below.');
+      setError('Paste a Path of Exile 2 item (Ctrl+C in game) before analyzing.');
       return;
     }
 
     setAnalyzing(true);
     try {
-      const resp = await fetch('/api/ai/analyze-item', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          buildId: build.id,
-          rawItemText: rawText,
-          targetSlot: targetSlot || undefined,
-          providerId: selectedProvider,
-        }),
-      });
-      const data = (await resp.json()) as { evaluation?: UpgradeEvaluation; error?: string };
-      if (!resp.ok || !data.evaluation) {
-        throw new Error(data.error || 'Failed to analyze item.');
+      // 100% client-side item parsing and upgrade math inside Web Worker
+      let result = await evaluateItemInWorker(build, rawText, targetSlot || undefined);
+
+      // Only contact server when user selects an external AI subscription
+      if (selectedProvider !== 'built-in') {
+        try {
+          const resp = await fetch('/api/ai/narrate-item', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              build,
+              metrics,
+              evaluation: result,
+              providerId: selectedProvider,
+            }),
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as { aiNarrative?: string; providerUsed?: string };
+            if (data.aiNarrative) {
+              result = {
+                ...result,
+                aiNarrative: data.aiNarrative,
+                providerUsed: data.providerUsed || result.providerUsed,
+              };
+            }
+          }
+        } catch {
+          // Retain client-computed Web Worker narrative
+        }
       }
-      setEvaluation(data.evaluation);
+
+      setEvaluation(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to evaluate item.');
     } finally {
@@ -197,26 +217,10 @@ export function ItemUpgradeView({
             </button>
           </div>
 
-          <div className="mt-6 border-t border-[#232730] pt-4">
-            <p className="text-xs font-medium text-[#969187]">Quick Sample PoE 2 Items</p>
-            <div className="mt-2.5 grid grid-cols-1 gap-2">
-              {SAMPLE_CLIPBOARD_ITEMS.map((sample) => (
-                <button
-                  key={sample.label}
-                  type="button"
-                  onClick={() => {
-                    setRawText(sample.rawText);
-                    setTargetSlot('');
-                    setError(null);
-                  }}
-                  className="flex items-center justify-between rounded-md border border-[#262A34] bg-[#181B22] px-3 py-2 text-left text-xs transition-colors hover:border-[#C89B54]/60"
-                >
-                  <span className="font-medium text-[#E6E2D8]">{sample.label}</span>
-                  <span className="text-[#8E897F]">{sample.slotHint}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          <p className="mt-5 border-t border-[#232730] pt-4 text-xs leading-relaxed text-[#8E897F]">
+            Hover over any item inside Path of Exile 2 (or click Copy Item on the official PoE 2 trade site), press{' '}
+            <span className="font-mono text-[#CFCBC1]">Ctrl+C</span>, and paste the full item block above.
+          </p>
         </section>
 
         {/* Right Analysis Results Panel */}
@@ -329,7 +333,9 @@ export function ItemUpgradeView({
                     {evaluation.current ? evaluation.current.name : 'Empty Slot'}
                   </div>
                   <div className="text-xs text-[#8E897F]">
-                    {evaluation.current ? `${evaluation.current.baseType} · iLvl ${evaluation.current.itemLevel}` : 'No item equipped'}
+                    {evaluation.current
+                      ? `${evaluation.current.baseType || 'Equipped'}${evaluation.current.itemLevel > 0 ? ` · iLvl ${evaluation.current.itemLevel}` : ''}`
+                      : 'No item equipped'}
                   </div>
                   <ul className="mt-2.5 space-y-1 text-xs text-[#A8A297]">
                     {evaluation.current?.explicits.map((m, idx) => (
@@ -342,7 +348,8 @@ export function ItemUpgradeView({
                   <div className="text-xs font-medium text-[#DFB46B]">Candidate Replacement</div>
                   <div className="mt-1 font-semibold text-[#F3EFE6]">{evaluation.candidate.name}</div>
                   <div className="text-xs text-[#969187]">
-                    {evaluation.candidate.baseType} · iLvl {evaluation.candidate.itemLevel}
+                    {evaluation.candidate.baseType}
+                    {evaluation.candidate.itemLevel > 0 ? ` · iLvl ${evaluation.candidate.itemLevel}` : ''}
                   </div>
                   <ul className="mt-2.5 space-y-1 text-xs text-[#E6E2D8]">
                     {evaluation.candidate.implicits.map((m, idx) => (

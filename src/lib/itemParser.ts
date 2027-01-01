@@ -9,7 +9,7 @@ import type {
   UpgradeDelta,
   UpgradeEvaluation,
 } from '../types/poe2';
-import { emptyStats } from '../data/seedBuilds';
+import { emptyStats } from './stats';
 
 const ITEM_CLASS_TO_SLOT: Record<string, ItemSlot> = {
   wands: 'MainHand',
@@ -194,9 +194,9 @@ export function parsePoe2ClipboardItem(rawText: string, slotOverride?: ItemSlot)
   const baseType = nameCandidates[1] || nameCandidates[0] || 'Unknown Base';
   const slot = slotOverride || inferSlot(itemClassLine, baseType);
 
-  let itemLevel = 80;
+  let itemLevel = 0;
   let quality: number | undefined;
-  let aps = 1.2;
+  let aps = 0;
   let physRangeAvg = 0;
   let eleRangeAvg = 0;
   const implicits: string[] = [];
@@ -216,7 +216,7 @@ export function parsePoe2ClipboardItem(rawText: string, slotOverride?: ItemSlot)
         continue;
       }
       if (/^Attacks per Second:\s*([\d.]+)/i.test(line)) {
-        aps = parseNumber(line.match(/^Attacks per Second:\s*([\d.]+)/i)) || 1.2;
+        aps = parseNumber(line.match(/^Attacks per Second:\s*([\d.]+)/i));
         continue;
       }
       if (/^Physical Damage:\s*(\d+)-(\d+)/i.test(line)) {
@@ -259,8 +259,8 @@ export function parsePoe2ClipboardItem(rawText: string, slotOverride?: ItemSlot)
     }
   }
 
-  const computedPhysDps = physRangeAvg > 0 ? Math.round(physRangeAvg * aps) : 0;
-  const computedEleDps = eleRangeAvg > 0 ? Math.round(eleRangeAvg * aps) : 0;
+  const computedPhysDps = physRangeAvg > 0 && aps > 0 ? Math.round(physRangeAvg * aps) : 0;
+  const computedEleDps = eleRangeAvg > 0 && aps > 0 ? Math.round(eleRangeAvg * aps) : 0;
 
   const stats = extractStatsFromModLines([...defencePropLines, ...runes, ...implicits, ...explicits], {
     physicalDps: computedPhysDps,

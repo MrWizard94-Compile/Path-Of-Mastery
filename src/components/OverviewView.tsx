@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Check, Shield, Sparkles, SlidersHorizontal, Swords } from 'lucide-react';
+import { ArrowRight, Check, Link2, Shield, Sparkles, SlidersHorizontal, Swords } from 'lucide-react';
 import type {
   BudgetTier,
   BuildMetrics,
@@ -10,7 +10,8 @@ import type {
   Poe2Build,
   PoeItem,
 } from '../types/poe2';
-import { EMBLEM_URLS } from '../data/seedBuilds';
+import { EMBLEM_URLS } from '../lib/stats';
+import { encodeBuildToShareParam } from '../lib/buildShare';
 
 interface OverviewViewProps {
   build: Poe2Build;
@@ -75,6 +76,7 @@ export function OverviewView({
   const [draftPlaystyle, setDraftPlaystyle] = useState<PlaystyleProfile>(build.playstyle);
   const [savingPlaystyle, setSavingPlaystyle] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string>(build.items[0]?.id || '');
 
   // Keep local playstyle synced when active character changes
@@ -100,6 +102,18 @@ export function OverviewView({
     }
   };
 
+  const handleCopyShareLink = async () => {
+    try {
+      const token = await encodeBuildToShareParam(build);
+      const url = `${window.location.origin}/?b=${encodeURIComponent(token)}`;
+      await navigator.clipboard.writeText(url);
+      setCopiedShareLink(true);
+      window.setTimeout(() => setCopiedShareLink(false), 2400);
+    } catch {
+      // Clipboard write unavailable
+    }
+  };
+
   return (
     <div className="space-y-8">
       {/* Character Identity Hero Banner */}
@@ -107,7 +121,7 @@ export function OverviewView({
         <div className="absolute inset-0">
           <img
             src={EMBLEM_URLS.banner}
-            alt="ExileForge dark stone workbench backdrop"
+            alt="Path Of Mastery dark stone workbench backdrop"
             referrerPolicy="no-referrer"
             className="h-full w-full object-cover opacity-28"
           />
@@ -129,13 +143,25 @@ export function OverviewView({
                 {build.characterName}
               </h1>
               <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#A8A297] sm:text-sm">
-                <span>Level {build.level}</span>
-                <span className="text-[#525663]" aria-hidden="true">·</span>
-                <span className="text-[#DFB46B]">{build.ascendancy}</span>
-                <span className="text-[#525663]" aria-hidden="true">·</span>
-                <span>{build.className}</span>
-                <span className="text-[#525663]" aria-hidden="true">·</span>
-                <span>{build.league}</span>
+                {build.level > 0 && (
+                  <>
+                    <span>Level {build.level}</span>
+                    <span className="text-[#525663]" aria-hidden="true">·</span>
+                  </>
+                )}
+                <span className="text-[#DFB46B]">{build.ascendancy || build.className}</span>
+                {build.ascendancy && build.ascendancy !== build.className && (
+                  <>
+                    <span className="text-[#525663]" aria-hidden="true">·</span>
+                    <span>{build.className}</span>
+                  </>
+                )}
+                {build.league && (
+                  <>
+                    <span className="text-[#525663]" aria-hidden="true">·</span>
+                    <span>{build.league}</span>
+                  </>
+                )}
                 <span className="hidden text-[#525663] sm:inline" aria-hidden="true">·</span>
                 <span className="hidden sm:inline">{build.source}</span>
               </p>
@@ -143,6 +169,14 @@ export function OverviewView({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              className="inline-flex items-center gap-2 rounded-md border border-[#2F3440] bg-[#1B1E25] px-3.5 py-2 text-sm font-medium text-[#E6E2D8] transition-colors hover:border-[#C89B54]/60 hover:text-[#F5E6C8] whitespace-nowrap shrink-0"
+            >
+              {copiedShareLink ? <Check className="h-4 w-4 text-[#5CC08C]" /> : <Link2 className="h-4 w-4 text-[#C89B54]" />}
+              {copiedShareLink ? 'Copied Share Link' : 'Share Build Link'}
+            </button>
             <button
               type="button"
               onClick={onJumpToTree}
@@ -171,12 +205,12 @@ export function OverviewView({
             <Swords className="h-4 w-4 text-[#C89B54]" aria-hidden="true" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold text-[#F3EFE6] tabular-nums">
-            {metrics.primaryDps.toLocaleString()}
+            {metrics.primaryDps > 0 ? metrics.primaryDps.toLocaleString() : '—'}
           </p>
           <p className="mt-1.5 text-xs text-[#969187]">
-            {build.skills.find((s) => s.category === 'Active')?.gemName || 'Primary Skill'}
+            {build.skills.find((s) => s.category === 'Active')?.gemName || 'No active skill'}
             <span className="mx-1.5 text-[#494E5A]">·</span>
-            Anoint: {build.anointName}
+            Anoint: {build.anointName || 'None'}
           </p>
         </div>
 
@@ -277,34 +311,42 @@ export function OverviewView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#20232C]">
-                  {build.items.map((item) => {
-                    const isSelected = selectedItem?.id === item.id;
-                    return (
-                      <tr
-                        key={item.id}
-                        className={`transition-colors ${
-                          isSelected ? 'bg-[#1D2028]' : 'hover:bg-[#181B22]'
-                        }`}
-                      >
-                        <td className="px-5 py-2.5 text-xs text-[#969187] whitespace-nowrap">
-                          {SLOT_LABELS[item.slot]}
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedItemId(item.id)}
-                            className={`text-left font-medium hover:underline focus-visible:outline-none focus-visible:underline ${rarityTextClass(item.rarity)}`}
-                          >
-                            {item.name}
-                          </button>
-                        </td>
-                        <td className="px-3 py-2.5 text-xs text-[#A8A297]">{item.baseType}</td>
-                        <td className="px-5 py-2.5 text-right font-mono text-xs text-[#969187] tabular-nums">
-                          {item.itemLevel}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {build.items.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-5 py-6 text-center text-xs text-[#8E897F]">
+                        No equipped items were included in this build import.
+                      </td>
+                    </tr>
+                  ) : (
+                    build.items.map((item) => {
+                      const isSelected = selectedItem?.id === item.id;
+                      return (
+                        <tr
+                          key={item.id}
+                          className={`transition-colors ${
+                            isSelected ? 'bg-[#1D2028]' : 'hover:bg-[#181B22]'
+                          }`}
+                        >
+                          <td className="px-5 py-2.5 text-xs text-[#969187] whitespace-nowrap">
+                            {SLOT_LABELS[item.slot]}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedItemId(item.id)}
+                              className={`text-left font-medium hover:underline focus-visible:outline-none focus-visible:underline ${rarityTextClass(item.rarity)}`}
+                            >
+                              {item.name}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2.5 text-xs text-[#A8A297]">{item.baseType || '—'}</td>
+                          <td className="px-5 py-2.5 text-right font-mono text-xs text-[#969187] tabular-nums">
+                            {item.itemLevel > 0 ? item.itemLevel : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -345,30 +387,40 @@ export function OverviewView({
               </p>
             </div>
             <div className="divide-y divide-[#20232C]">
-              {build.skills.map((skill) => (
-                <div key={skill.id} className="px-5 py-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex items-baseline gap-2.5">
-                      <span className="font-semibold text-[#F3EFE6]">{skill.gemName}</span>
-                      <span className="font-mono text-xs text-[#969187] tabular-nums">
-                        Lv.{skill.gemLevel} · {skill.quality}% Q · {skill.weaponSet}
-                      </span>
-                    </div>
-                    <div className="font-mono text-xs tabular-nums">
-                      {skill.spiritCost > 0 ? (
-                        <span className="text-[#DFB46B]">{skill.spiritCost} Spirit</span>
-                      ) : (
-                        <span className="text-[#A8A297]">
-                          {skill.estimatedDps > 0 ? `${skill.estimatedDps.toLocaleString()} est. DPS` : `${skill.manaCost} Mana`}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <p className="mt-1.5 text-xs text-[#A8A297]">
-                    Supports: {skill.supports.map((s) => s.name).join(' · ') || 'No support gems socketed'}
-                  </p>
+              {build.skills.length === 0 ? (
+                <div className="px-5 py-6 text-center text-xs text-[#8E897F]">
+                  No skill or spirit gems were included in this build import.
                 </div>
-              ))}
+              ) : (
+                build.skills.map((skill) => (
+                  <div key={skill.id} className="px-5 py-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="font-semibold text-[#F3EFE6]">{skill.gemName}</span>
+                        <span className="font-mono text-xs text-[#969187] tabular-nums">
+                          {skill.gemLevel > 0 ? `Lv.${skill.gemLevel} · ` : ''}
+                          {skill.quality > 0 ? `${skill.quality}% Q · ` : ''}
+                          {skill.weaponSet}
+                        </span>
+                      </div>
+                      <div className="font-mono text-xs tabular-nums">
+                        {skill.spiritCost > 0 ? (
+                          <span className="text-[#DFB46B]">{skill.spiritCost} Spirit</span>
+                        ) : skill.estimatedDps > 0 ? (
+                          <span className="text-[#A8A297]">{skill.estimatedDps.toLocaleString()} est. DPS</span>
+                        ) : skill.manaCost > 0 ? (
+                          <span className="text-[#A8A297]">{skill.manaCost} Mana</span>
+                        ) : (
+                          <span className="text-[#7E7A72]">{skill.category}</span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-1.5 text-xs text-[#A8A297]">
+                      Supports: {skill.supports.map((s) => s.name).filter(Boolean).join(' · ') || 'No support gems socketed'}
+                    </p>
+                  </div>
+                ))
+              )}
             </div>
           </section>
         </div>

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, ExternalLink, RefreshCw, Upload, X } from 'lucide-react';
+import { Check, Download, ExternalLink, FileUp, RefreshCw, Upload, X } from 'lucide-react';
 import type { Poe2Build } from '../types/poe2';
 
 interface ImportSyncModalProps {
   open: boolean;
-  activeBuild: Poe2Build;
+  initialTab?: 'api' | 'json';
+  activeBuild: Poe2Build | null;
   onClose: () => void;
   onBuildImported: (build: Poe2Build) => void;
 }
@@ -23,98 +24,14 @@ interface RemoteCharacter {
   level: number;
 }
 
-const SAMPLE_BUILDPLANNER_JSON = JSON.stringify(
-  {
-    name: 'Nyx_TempestMonk',
-    class: 'Monk',
-    ascendancy: 'Invoker',
-    level: 91,
-    league: 'Dawn of the Hunt',
-    accountName: 'Local BuildPlanner',
-    anointName: 'Wild Storm',
-    items: [
-      {
-        slot: 'MainHand',
-        name: 'Stormcaller Pillar',
-        baseType: 'Expert Gothic Quarterstaff',
-        rarity: 'Rare',
-        itemLevel: 81,
-        explicits: [
-          '152% increased Physical Damage',
-          'Adds 24 to 195 Lightning Damage',
-          '18% increased Attack Speed',
-          '+3.2% to Critical Hit Chance',
-        ],
-      },
-      {
-        slot: 'BodyArmour',
-        name: 'Graceful Shroud',
-        baseType: 'Expert Waxed Jacket',
-        rarity: 'Rare',
-        itemLevel: 82,
-        explicits: [
-          '+860 to Evasion Rating',
-          '+340 to maximum Energy Shield',
-          '+110 to maximum Life',
-          '+38% to Fire Resistance',
-          '+36% to Cold Resistance',
-        ],
-      },
-      {
-        slot: 'Boots',
-        name: 'Zephyr Steps',
-        baseType: 'Expert Frayed Shoes',
-        rarity: 'Rare',
-        itemLevel: 80,
-        explicits: [
-          '35% increased Movement Speed',
-          '+140 to maximum Energy Shield',
-          '+35% to Lightning Resistance',
-          '+26% to Chaos Resistance',
-        ],
-      },
-    ],
-    skills: [
-      {
-        gemName: 'Tempest Flurry',
-        gemLevel: 20,
-        quality: 20,
-        category: 'Active',
-        weaponSet: 'Set I',
-        estimatedDps: 158000,
-        supports: ['Martial Tempo', 'Lightning Infusion', 'Primal Armament'],
-      },
-      {
-        gemName: 'Tempest Bell',
-        gemLevel: 20,
-        quality: 20,
-        category: 'Active',
-        weaponSet: 'Set II',
-        estimatedDps: 215000,
-        supports: ['Overabundance', 'Rageforged', 'Concentrated Effect'],
-      },
-      {
-        gemName: 'Herald of Thunder',
-        gemLevel: 19,
-        quality: 20,
-        category: 'Spirit',
-        weaponSet: 'Both',
-        spiritCost: 30,
-        supports: ['Innervate'],
-      },
-    ],
-  },
-  null,
-  2,
-);
-
 export function ImportSyncModal({
   open,
+  initialTab = 'api',
   activeBuild,
   onClose,
   onBuildImported,
 }: ImportSyncModalProps) {
-  const [tab, setTab] = useState<'api' | 'json'>('api');
+  const [tab, setTab] = useState<'api' | 'json'>(initialTab);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [characters, setCharacters] = useState<RemoteCharacter[]>([]);
@@ -166,8 +83,11 @@ export function ImportSyncModal({
     }
   };
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    setTab(initialTab);
     refreshAuthStatus();
 
     const handleMessage = (event: MessageEvent) => {
@@ -277,12 +197,24 @@ export function ImportSyncModal({
   };
 
   const handleCopyExport = async () => {
+    if (!activeBuild) return;
     try {
       await navigator.clipboard.writeText(JSON.stringify(activeBuild, null, 2));
       setCopiedExport(true);
       window.setTimeout(() => setCopiedExport(false), 2000);
     } catch {
       // fallback ignore
+    }
+  };
+
+  const handleLoadJsonFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setJsonInput(text);
+      setJsonError(null);
+    } catch {
+      setJsonError('Could not read the selected JSON file.');
     }
   };
 
@@ -450,18 +382,28 @@ export function ImportSyncModal({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="buildplanner-json-input" className="text-xs font-medium text-[#B8B2A6]">
-                  Paste PoE 2 BuildPlanner JSON (<span className="font-mono text-[#8E897F]">Documents/My Games/Path of Exile 2/BuildPlanner/</span>)
+                  Paste or upload PoE 2 BuildPlanner JSON (<span className="font-mono text-[#8E897F]">Documents/My Games/Path of Exile 2/BuildPlanner/</span>)
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setJsonInput(SAMPLE_BUILDPLANNER_JSON);
-                    setJsonError(null);
-                  }}
-                  className="text-xs font-medium text-[#DFB46B] hover:underline whitespace-nowrap shrink-0"
-                >
-                  Load Sample Monk Build JSON
-                </button>
+                <div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="sr-only"
+                    onChange={(e) => {
+                      handleLoadJsonFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#DFB46B] hover:underline whitespace-nowrap shrink-0"
+                  >
+                    <FileUp className="h-3.5 w-3.5" />
+                    Choose .json File
+                  </button>
+                </div>
               </div>
 
               <textarea
@@ -469,7 +411,7 @@ export function ImportSyncModal({
                 rows={10}
                 value={jsonInput}
                 onChange={(e) => setJsonInput(e.target.value)}
-                placeholder='{ "name": "ExileName", "class": "Monk", "ascendancy": "Invoker", "level": 91, ... }'
+                placeholder="Paste your Path of Exile 2 BuildPlanner or Path Of Mastery JSON payload here..."
                 className="w-full rounded-md border border-[#2D323E] bg-[#0D0E11] p-3 font-mono text-xs text-[#E6E2D8] placeholder-[#6B6E7A] focus:border-[#C89B54] focus:outline-none"
               />
 
@@ -480,14 +422,18 @@ export function ImportSyncModal({
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={handleCopyExport}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#343946] bg-[#1B1E25] px-3 py-2 text-xs font-medium text-[#D8D3C8] hover:border-[#C89B54] whitespace-nowrap shrink-0"
-                >
-                  {copiedExport ? <Check className="h-3.5 w-3.5 text-[#5CC08C]" /> : <Download className="h-3.5 w-3.5" />}
-                  {copiedExport ? 'Copied Active Build JSON' : `Export ${activeBuild.characterName}`}
-                </button>
+                {activeBuild ? (
+                  <button
+                    type="button"
+                    onClick={handleCopyExport}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#343946] bg-[#1B1E25] px-3 py-2 text-xs font-medium text-[#D8D3C8] hover:border-[#C89B54] whitespace-nowrap shrink-0"
+                  >
+                    {copiedExport ? <Check className="h-3.5 w-3.5 text-[#5CC08C]" /> : <Download className="h-3.5 w-3.5" />}
+                    {copiedExport ? 'Copied Active Build JSON' : `Export ${activeBuild.characterName}`}
+                  </button>
+                ) : (
+                  <span className="text-xs text-[#7E7A72]">Required fields: name, class</span>
+                )}
 
                 <button
                   type="button"

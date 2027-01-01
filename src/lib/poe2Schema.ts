@@ -1,5 +1,5 @@
 import type { ItemSlot, PassiveNode, Poe2Build, PoeItem, SkillSetup } from '../types/poe2';
-import { EMBLEM_URLS, emptyStats } from '../data/seedBuilds';
+import { EMBLEM_URLS, emptyStats } from './stats';
 import { extractStatsFromModLines } from './itemParser';
 
 function pickEmblem(className: string, ascendancy: string): string {
@@ -13,21 +13,27 @@ function pickEmblem(className: string, ascendancy: string): string {
   return EMBLEM_URLS.stormweaver;
 }
 
-function buildDefaultConstellation(className: string, allocatedCount: number): PassiveNode[] {
-  return [
-    { id: 'imp-n0', name: `${className} Origin`, kind: 'Start', x: 340, y: 260, allocated: true, weaponSet: 'Shared', category: 'Utility', stats: ['+10 Core Attribute'], connections: ['imp-n1', 'imp-n2', 'imp-n3'], pointCost: 1 },
-    { id: 'imp-n1', name: 'Core Damage Wheel', kind: 'Notable', x: 230, y: 185, allocated: true, weaponSet: 'Shared', category: 'Offense', stats: ['36% increased Primary Damage', '8% increased Speed'], connections: ['imp-n0', 'imp-n4'], pointCost: 4 },
-    { id: 'imp-n2', name: 'Defensive Bastion', kind: 'Notable', x: 450, y: 185, allocated: true, weaponSet: 'Shared', category: 'Defense', stats: ['45% increased Defences', '+20% to Elemental Resistances'], connections: ['imp-n0', 'imp-n5'], pointCost: 4 },
-    { id: 'imp-n3', name: 'Ascendancy Core', kind: 'Ascendancy', x: 340, y: 370, allocated: true, weaponSet: 'Shared', category: 'Utility', stats: ['Primary Ascendancy Keystone Active'], connections: ['imp-n0', 'imp-n6'], pointCost: 2 },
-    { id: 'imp-n4', name: 'Ailment & Crit Focus', kind: 'Notable', x: 140, y: 120, allocated: allocatedCount > 15, weaponSet: 'Set I', category: 'Crit', stats: ['35% increased Critical Hit Chance', '25% increased Ailment Magnitude'], connections: ['imp-n1'], pointCost: 3 },
-    { id: 'imp-n5', name: 'Endgame Threshold Ward', kind: 'Notable', x: 545, y: 120, allocated: false, weaponSet: 'Shared', category: 'Defense', stats: ['+2% Maximum Elemental Resistances', '50% increased Stun Threshold'], connections: ['imp-n2'], pointCost: 4 },
-    { id: 'imp-n6', name: 'Weapon Set II Boss Spec', kind: 'Notable', x: 465, y: 410, allocated: false, weaponSet: 'Set II', category: 'Offense', stats: ['20% increased Effect of Curses & Exposure on Bosses'], connections: ['imp-n3'], pointCost: 3 },
-  ];
+function extractAnointFromItems(items: PoeItem[]): string {
+  const amulet = items.find((i) => i.slot === 'Amulet');
+  if (!amulet) return '';
+  for (const line of [...amulet.implicits, ...amulet.explicits]) {
+    const match = line.match(/^Allocates\s+(.+)$/i);
+    if (match && match[1]) {
+      return match[1].trim();
+    }
+  }
+  return '';
+}
+
+function parseFiniteNumber(value: unknown, fallback = 0): number {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
 }
 
 /**
  * Parses Path of Exile 2's native BuildPlanner JSON format (Documents/My Games/Path of Exile 2/BuildPlanner/*.json)
- * or ExileForge exported build JSON. Explicitly rejects Path of Building (PoB) XML/Base64 strings.
+ * or Path Of Mastery exported build JSON. Explicitly rejects Path of Building (PoB) XML/Base64 strings
+ * and never substitutes fabricated character stats when fields are omitted.
  */
 export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   const trimmed = rawJson.trim();
@@ -35,7 +41,9 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
     throw new Error('Paste a Path of Exile 2 BuildPlanner JSON payload before importing.');
   }
   if (/^eJx|^<PathOfBuilding/i.test(trimmed)) {
-    throw new Error('Path of Building (PoB) codes are not used here. Please import via Official PoE 2 API Sync or native PoE 2 BuildPlanner JSON.');
+    throw new Error(
+      'Path of Building (PoB) codes are not used here. Please import via Official PoE 2 API Sync or native PoE 2 BuildPlanner JSON.',
+    );
   }
 
   let parsed: Record<string, unknown>;
@@ -45,17 +53,26 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
     throw new Error('Invalid JSON syntax. Paste valid Path of Exile 2 BuildPlanner JSON.');
   }
 
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Build payload must be a JSON object.');
   }
 
-  // Support both native PoE 2 BuildPlanner JSON keys and ExileForge exported schema
-  const characterName = String(parsed.characterName || parsed.name || 'Imported_Exile').slice(0, 48);
-  const className = String(parsed.className || parsed.class || 'Sorceress').slice(0, 32);
-  const ascendancy = String(parsed.ascendancy || className).slice(0, 32);
-  const level = Math.min(100, Math.max(1, Number(parsed.level) || 85));
-  const league = String(parsed.league || 'Dawn of the Hunt').slice(0, 40);
-  const accountName = String(parsed.accountName || 'Local BuildPlanner').slice(0, 48);
+  const rawName = String(parsed.characterName || parsed.name || '').trim();
+  if (!rawName) {
+    throw new Error('Build JSON is missing required field "name" (or "characterName").');
+  }
+  const rawClass = String(parsed.className || parsed.class || '').trim();
+  if (!rawClass) {
+    throw new Error('Build JSON is missing required field "class" (or "className").');
+  }
+
+  const characterName = rawName.slice(0, 48);
+  const className = rawClass.slice(0, 32);
+  const ascendancy = String(parsed.ascendancy || '').trim().slice(0, 32) || className;
+  const parsedLevel = parseFiniteNumber(parsed.level, 0);
+  const level = parsedLevel > 0 ? Math.min(100, Math.max(1, Math.round(parsedLevel))) : 0;
+  const league = String(parsed.league || '').trim().slice(0, 40);
+  const accountName = String(parsed.accountName || '').trim().slice(0, 48);
 
   const rawItems = Array.isArray(parsed.items)
     ? parsed.items
@@ -73,20 +90,22 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
       : Array.isArray(entry.mods)
         ? entry.mods.map(String)
         : [];
+    const runes = Array.isArray(entry.runes) ? entry.runes.map(String) : undefined;
     const stats =
       entry.stats && typeof entry.stats === 'object'
         ? emptyStats(entry.stats as Partial<ReturnType<typeof emptyStats>>)
-        : extractStatsFromModLines([...implicits, ...explicits]);
+        : extractStatsFromModLines([...(runes || []), ...implicits, ...explicits]);
 
     return {
       id: String(entry.id || `imp-item-${idx}`),
-      slot: (String(entry.slot || 'MainHand') as ItemSlot),
-      name: String(entry.name || entry.baseType || `Equipped Item ${idx + 1}`).slice(0, 64),
-      baseType: String(entry.baseType || entry.base || 'Rare Base').slice(0, 64),
+      slot: String(entry.slot || 'MainHand') as ItemSlot,
+      name: String(entry.name || entry.baseType || '').trim().slice(0, 64) || `Item ${idx + 1}`,
+      baseType: String(entry.baseType || entry.base || '').trim().slice(0, 64),
       rarity: (['Normal', 'Magic', 'Rare', 'Unique'].includes(String(entry.rarity))
         ? String(entry.rarity)
         : 'Rare') as PoeItem['rarity'],
-      itemLevel: Number(entry.itemLevel) || 80,
+      itemLevel: Math.max(0, Math.round(parseFiniteNumber(entry.itemLevel, 0))),
+      runes,
       implicits,
       explicits,
       stats,
@@ -96,24 +115,24 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   const rawSkills = Array.isArray(parsed.skills) ? parsed.skills : [];
   const skills: SkillSetup[] = rawSkills.map((s: Record<string, unknown>, idx: number) => ({
     id: String(s.id || `imp-skill-${idx}`),
-    gemName: String(s.gemName || s.name || `Skill ${idx + 1}`).slice(0, 48),
-    gemLevel: Number(s.gemLevel || s.level) || 19,
-    quality: Number(s.quality) || 0,
-    category: s.category === 'Spirit' ? 'Spirit' : 'Active',
+    gemName: String(s.gemName || s.name || '').trim().slice(0, 48) || `Skill ${idx + 1}`,
+    gemLevel: Math.max(0, Math.round(parseFiniteNumber(s.gemLevel ?? s.level, 0))),
+    quality: Math.max(0, Math.round(parseFiniteNumber(s.quality, 0))),
+    category: s.category === 'Spirit' ? 'Spirit' : s.category === 'Meta' ? 'Meta' : 'Active',
     weaponSet: s.weaponSet === 'Set I' || s.weaponSet === 'Set II' ? s.weaponSet : 'Both',
-    spiritCost: Number(s.spiritCost) || 0,
-    manaCost: Number(s.manaCost) || 40,
-    estimatedDps: Number(s.estimatedDps) || (s.category === 'Spirit' ? 0 : 95000),
-    tags: Array.isArray(s.tags) ? s.tags.map(String) : ['Skill'],
+    spiritCost: Math.max(0, Math.round(parseFiniteNumber(s.spiritCost, 0))),
+    manaCost: Math.max(0, Math.round(parseFiniteNumber(s.manaCost, 0))),
+    estimatedDps: Math.max(0, Math.round(parseFiniteNumber(s.estimatedDps, 0))),
+    tags: Array.isArray(s.tags) ? s.tags.map(String) : [],
     supports: Array.isArray(s.supports)
       ? s.supports.map((sup: unknown) =>
           typeof sup === 'string'
-            ? { name: sup, tag: 'Support', manaMultiplier: 110, effectSummary: 'Socketed Support Gem' }
+            ? { name: sup, tag: '', manaMultiplier: 0, effectSummary: '' }
             : {
-                name: String((sup as Record<string, unknown>).name || 'Support'),
-                tag: String((sup as Record<string, unknown>).tag || 'Support'),
-                manaMultiplier: Number((sup as Record<string, unknown>).manaMultiplier) || 110,
-                effectSummary: String((sup as Record<string, unknown>).effectSummary || 'Socketed Support Gem'),
+                name: String((sup as Record<string, unknown>).name || ''),
+                tag: String((sup as Record<string, unknown>).tag || ''),
+                manaMultiplier: Math.max(0, Math.round(parseFiniteNumber((sup as Record<string, unknown>).manaMultiplier, 0))),
+                effectSummary: String((sup as Record<string, unknown>).effectSummary || ''),
               },
         )
       : [],
@@ -121,7 +140,11 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
 
   const passiveNodes: PassiveNode[] = Array.isArray(parsed.passiveNodes)
     ? (parsed.passiveNodes as PassiveNode[])
-    : buildDefaultConstellation(className, Array.isArray(parsed.passives) ? parsed.passives.length : 18);
+    : [];
+
+  const baseAttrRaw = parsed.baseAttributes as Record<string, unknown> | undefined;
+  const anointName = String(parsed.anointName || '').trim() || extractAnointFromItems(items);
+  const existingPlaystyle = parsed.playstyle as Partial<Poe2Build['playstyle']> | undefined;
 
   return {
     id: `build-import-${Date.now()}`,
@@ -135,41 +158,63 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
     lastSyncedAt: new Date().toISOString(),
     emblemUrl: pickEmblem(className, ascendancy),
     baseAttributes: {
-      strength: Number((parsed.baseAttributes as Record<string, unknown> | undefined)?.strength) || 60,
-      dexterity: Number((parsed.baseAttributes as Record<string, unknown> | undefined)?.dexterity) || 60,
-      intelligence: Number((parsed.baseAttributes as Record<string, unknown> | undefined)?.intelligence) || 60,
+      strength: Math.max(0, Math.round(parseFiniteNumber(baseAttrRaw?.strength, 0))),
+      dexterity: Math.max(0, Math.round(parseFiniteNumber(baseAttrRaw?.dexterity, 0))),
+      intelligence: Math.max(0, Math.round(parseFiniteNumber(baseAttrRaw?.intelligence, 0))),
     },
-    baseSpirit: Number(parsed.baseSpirit) || 100,
-    anointName: String(parsed.anointName || 'Unassigned'),
+    baseSpirit: Math.max(0, Math.round(parseFiniteNumber(parsed.baseSpirit, 0))),
+    anointName,
     items,
     skills,
     passiveNodes,
     playstyle: {
-      archetype: 'One-Button Mapper',
-      contentFocus: 'Waystone T15+ Mapping',
-      budgetTier: 'Mid-Game (1–10 Div)',
-      bossingWeight: 50,
-      defenseWeight: 55,
-      comboTolerance: 45,
-      notes: 'Imported from native Path of Exile 2 BuildPlanner JSON.',
+      archetype: existingPlaystyle?.archetype || 'One-Button Mapper',
+      contentFocus: existingPlaystyle?.contentFocus || 'Waystone T15+ Mapping',
+      budgetTier: existingPlaystyle?.budgetTier || 'Mid-Game (1–10 Div)',
+      bossingWeight:
+        typeof existingPlaystyle?.bossingWeight === 'number' ? existingPlaystyle.bossingWeight : 50,
+      defenseWeight:
+        typeof existingPlaystyle?.defenseWeight === 'number' ? existingPlaystyle.defenseWeight : 50,
+      comboTolerance:
+        typeof existingPlaystyle?.comboTolerance === 'number' ? existingPlaystyle.comboTolerance : 50,
+      notes: typeof existingPlaystyle?.notes === 'string' ? existingPlaystyle.notes : '',
     },
   };
 }
 
+function parseGemPropertyNumber(gem: Record<string, unknown>, propName: string): number {
+  const properties = Array.isArray(gem.properties) ? (gem.properties as Record<string, unknown>[]) : [];
+  for (const prop of properties) {
+    if (String(prop.name || '').toLowerCase().includes(propName.toLowerCase())) {
+      const values = Array.isArray(prop.values) ? (prop.values as unknown[][]) : [];
+      const firstVal = values[0]?.[0];
+      if (typeof firstVal === 'string' || typeof firstVal === 'number') {
+        const m = String(firstVal).match(/\d+/);
+        if (m) return Number(m[0]);
+      }
+    }
+  }
+  return 0;
+}
+
 /**
  * Normalizes a live GGG Official Path of Exile 2 API character payload (`GET /character/poe2/<name>`)
- * into ExileForge's internal Poe2Build structure.
+ * into Path Of Mastery's internal Poe2Build structure using only values reported by the API.
  */
-export function normalizeGggCharacter(payload: Record<string, unknown>, accountName = 'PoE 2 Account'): Poe2Build {
+export function normalizeGggCharacter(payload: Record<string, unknown>, accountName = ''): Poe2Build {
   const char = (payload.character && typeof payload.character === 'object'
     ? payload.character
     : payload) as Record<string, unknown>;
 
-  const name = String(char.name || 'Synced_Exile');
-  const className = String(char.class || 'Sorceress');
-  const ascendancy = String(char.ascendancyClass || char.class || 'Stormweaver');
-  const level = Math.min(100, Math.max(1, Number(char.level) || 80));
-  const league = String(char.league || 'Standard');
+  const name = String(char.name || '').trim();
+  if (!name) {
+    throw new Error('GGG API response is missing character name.');
+  }
+
+  const className = String(char.class || '').trim();
+  const ascendancy = String(char.ascendancyClass || char.class || '').trim();
+  const level = Math.min(100, Math.max(0, Math.round(parseFiniteNumber(char.level, 0))));
+  const league = String(char.league || '').trim();
 
   const gggSlotMap: Record<string, ItemSlot> = {
     Weapon: 'MainHand',
@@ -191,52 +236,57 @@ export function normalizeGggCharacter(payload: Record<string, unknown>, accountN
     .filter((it) => typeof it.inventoryId === 'string' && gggSlotMap[it.inventoryId])
     .map((it, idx) => {
       const implicits = Array.isArray(it.implicitMods) ? it.implicitMods.map(String) : [];
+      const enchants = Array.isArray(it.enchantMods) ? it.enchantMods.map(String) : [];
       const explicits = Array.isArray(it.explicitMods) ? it.explicitMods.map(String) : [];
       const runes = Array.isArray(it.runeMods) ? it.runeMods.map(String) : undefined;
       const frame = Number(it.frameType);
-      const rarity: PoeItem['rarity'] = frame === 3 ? 'Unique' : frame === 2 ? 'Rare' : frame === 1 ? 'Magic' : 'Normal';
+      const rarity: PoeItem['rarity'] =
+        frame === 3 ? 'Unique' : frame === 2 ? 'Rare' : frame === 1 ? 'Magic' : 'Normal';
 
       return {
         id: String(it.id || `ggg-item-${idx}`),
         slot: gggSlotMap[String(it.inventoryId)],
-        name: String(it.name || it.typeLine || 'Equipped Item'),
-        baseType: String(it.baseType || it.typeLine || 'Unknown Base'),
+        name: String(it.name || it.typeLine || '').trim() || `Item ${idx + 1}`,
+        baseType: String(it.baseType || it.typeLine || '').trim(),
         rarity,
-        itemLevel: Number(it.ilvl) || level,
+        itemLevel: Math.max(0, Math.round(parseFiniteNumber(it.ilvl, 0))),
         runes,
-        implicits,
+        implicits: [...enchants, ...implicits],
         explicits,
-        stats: extractStatsFromModLines([...implicits, ...explicits, ...(runes || [])]),
+        stats: extractStatsFromModLines([...enchants, ...implicits, ...explicits, ...(runes || [])]),
       };
     });
 
   const skills: SkillSetup[] = [];
   const rawSkills = Array.isArray(char.skills) ? (char.skills as Record<string, unknown>[]) : [];
   rawSkills.forEach((sk, idx) => {
-    const gemName = String(sk.typeLine || sk.baseType || `Skill ${idx + 1}`);
+    const gemName = String(sk.typeLine || sk.baseType || '').trim();
+    if (!gemName) return;
     const socketed = Array.isArray(sk.socketedItems) ? (sk.socketedItems as Record<string, unknown>[]) : [];
+    const spiritCost = parseGemPropertyNumber(sk, 'spirit');
+    const manaCost = parseGemPropertyNumber(sk, 'mana');
+    const gemLevel = parseGemPropertyNumber(sk, 'level') || Math.max(0, Math.round(parseFiniteNumber(sk.level, 0)));
+    const quality = parseGemPropertyNumber(sk, 'quality') || Math.max(0, Math.round(parseFiniteNumber(sk.quality, 0)));
+
     skills.push({
       id: `ggg-skill-${idx}`,
       gemName,
-      gemLevel: Number(sk.level) || 19,
-      quality: Number(sk.quality) || 0,
-      category: /archmage|herald|grim feast|wind dancer|scavenged|cast on/i.test(gemName) ? 'Spirit' : 'Active',
+      gemLevel,
+      quality,
+      category: spiritCost > 0 ? 'Spirit' : 'Active',
       weaponSet: 'Both',
-      spiritCost: /archmage/i.test(gemName) ? 100 : /herald|grim feast|wind dancer|scavenged/i.test(gemName) ? 30 : 0,
-      manaCost: 45,
-      estimatedDps: 110000,
-      tags: ['Synced'],
+      spiritCost,
+      manaCost,
+      estimatedDps: 0,
+      tags: [],
       supports: socketed.map((sup) => ({
-        name: String(sup.typeLine || sup.baseType || 'Support'),
+        name: String(sup.typeLine || sup.baseType || '').trim(),
         tag: 'Support',
-        manaMultiplier: 110,
-        effectSummary: 'Synced Support Gem',
+        manaMultiplier: parseGemPropertyNumber(sup, 'cost & reservation multiplier'),
+        effectSummary: '',
       })),
     });
   });
-
-  const passivesObj = char.passives as Record<string, unknown> | undefined;
-  const hashCount = Array.isArray(passivesObj?.hashes) ? passivesObj.hashes.length : 24;
 
   return {
     id: `ggg-${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Date.now()}`,
@@ -249,20 +299,20 @@ export function normalizeGggCharacter(payload: Record<string, unknown>, accountN
     source: 'GGG API Sync',
     lastSyncedAt: new Date().toISOString(),
     emblemUrl: pickEmblem(className, ascendancy),
-    baseAttributes: { strength: 75, dexterity: 75, intelligence: 75 },
-    baseSpirit: 100,
-    anointName: 'Synced Anoint',
+    baseAttributes: { strength: 0, dexterity: 0, intelligence: 0 },
+    baseSpirit: 0,
+    anointName: extractAnointFromItems(items),
     items,
     skills,
-    passiveNodes: buildDefaultConstellation(className, hashCount),
+    passiveNodes: [],
     playstyle: {
       archetype: 'One-Button Mapper',
       contentFocus: 'Waystone T15+ Mapping',
       budgetTier: 'Mid-Game (1–10 Div)',
       bossingWeight: 50,
-      defenseWeight: 55,
+      defenseWeight: 50,
       comboTolerance: 50,
-      notes: 'Synced directly from the official Path of Exile 2 API.',
+      notes: '',
     },
   };
 }

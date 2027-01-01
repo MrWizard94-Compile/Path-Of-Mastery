@@ -1,15 +1,20 @@
-import { useState } from 'react';
-import { Check, Compass, RefreshCw, Sparkles, ZoomIn, ZoomOut } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import { Check, Compass, RefreshCw, RotateCcw, Sparkles, ZoomIn, ZoomOut } from 'lucide-react';
 import type {
   AiProviderInfo,
+  BuildMetrics,
   PassiveNode,
+  PassiveNodePreviewDelta,
   Poe2Build,
   TreeOptimizationPlan,
   TreeSwapRecommendation,
 } from '../types/poe2';
+import { optimizeTreeInWorker, previewPassiveNodeInWorker } from '../engine/workerClient';
+import { PassiveTreeCanvas } from './PassiveTreeCanvas';
 
 interface PassiveTreeViewProps {
   build: Poe2Build;
+  metrics: BuildMetrics;
   providers: AiProviderInfo[];
   selectedProvider: AiProviderInfo['id'];
   onSelectProvider: (id: AiProviderInfo['id']) => void;
@@ -18,6 +23,7 @@ interface PassiveTreeViewProps {
 
 export function PassiveTreeView({
   build,
+  metrics,
   providers,
   selectedProvider,
   onSelectProvider,
@@ -26,10 +32,13 @@ export function PassiveTreeView({
   const [selectedNodeId, setSelectedNodeId] = useState<string>(build.passiveNodes[0]?.id || '');
   const [weaponSetFilter, setWeaponSetFilter] = useState<'All' | 'Shared' | 'Set I' | 'Set II'>('All');
   const [zoom, setZoom] = useState(1);
+  const [resetSignal, setResetSignal] = useState(0);
   const [optimizing, setOptimizing] = useState(false);
   const [plan, setPlan] = useState<TreeOptimizationPlan | null>(null);
   const [appliedSwaps, setAppliedSwaps] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+  const [hoverPreview, setHoverPreview] = useState<PassiveNodePreviewDelta | null>(null);
+  const hoverSeqRef = useRef(0);
 
   const [trackedBuildId, setTrackedBuildId] = useState(build.id);
   if (trackedBuildId !== build.id) {
@@ -37,6 +46,7 @@ export function PassiveTreeView({
     setSelectedNodeId(build.passiveNodes[0]?.id || '');
     setPlan(null);
     setAppliedSwaps({});
+    setHoverPreview(null);
     setError(null);
   }
 
@@ -44,18 +54,65 @@ export function PassiveTreeView({
   const refundIds = new Set(plan?.swaps.map((s) => s.refundNodeId) || []);
   const allocateIds = new Set(plan?.swaps.map((s) => s.allocateNodeId) || []);
 
+  // Hover preview executes 100% off-thread in the Web Worker so Canvas never stutters
+  const handleHoverNode = useCallback(
+    (nodeId: string | null) => {
+      const seq = ++hoverSeqRef.current;
+      if (!nodeId) {
+        setHoverPreview(null);
+        return;
+      }
+      previewPassiveNodeInWorker(build, nodeId)
+        .then((delta) => {
+          if (hoverSeqRef.current === seq) {
+            setHoverPreview(delta);
+          }
+        })
+        .catch(() => {
+          if (hoverSeqRef.current === seq) {
+            setHoverPreview(null);
+          }
+        });
+    },
+    [build],
+  );
+
+  // Tree optimization computes 100% client-side in Web Worker; external AI subscription is only called for optional prose summary
   const handleRunOptimizer = async () => {
     setOptimizing(true);
     setError(null);
     try {
-      const resp = await fetch('/api/ai/optimize-tree', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ buildId: build.id, providerId: selectedProvider }),
-      });
-      const data = (await resp.json()) as { plan?: TreeOptimizationPlan; error?: string };
-      if (!resp.ok || !data.plan) throw new Error(data.error || 'Could not optimize passive tree.');
-      setPlan(data.plan);
+      const workerPlan = await optimizeTreeInWorker(build);
+      let finalPlan = workerPlan;
+
+      if (selectedProvider !== 'built-in') {
+        try {
+          const resp = await fetch('/api/ai/narrate-tree', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              build,
+              metrics,
+              swaps: workerPlan.swaps,
+              providerId: selectedProvider,
+            }),
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as { summary?: string; providerUsed?: string };
+            if (data.summary) {
+              finalPlan = {
+                ...workerPlan,
+                summary: data.summary,
+                providerUsed: data.providerUsed || workerPlan.providerUsed,
+              };
+            }
+          }
+        } catch {
+          // Keep client-computed Web Worker summary
+        }
+      }
+
+      setPlan(finalPlan);
       setAppliedSwaps({});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Optimization failed.');
@@ -87,30 +144,14 @@ export function PassiveTreeView({
     await onUpdatePassives(build.passiveNodes, plan.recommendedAnoint.notable);
   };
 
-  // Deduplicate connection edges
-  const edges: { from: PassiveNode; to: PassiveNode; bothAllocated: boolean }[] = [];
-  const seenEdge = new Set<string>();
-  const nodeMap = new Map(build.passiveNodes.map((n) => [n.id, n]));
-
-  for (const node of build.passiveNodes) {
-    for (const targetId of node.connections) {
-      const target = nodeMap.get(targetId);
-      if (!target) continue;
-      const key = [node.id, target.id].sort().join('--');
-      if (seenEdge.has(key)) continue;
-      seenEdge.add(key);
-      edges.push({ from: node, to: target, bothAllocated: node.allocated && target.allocated });
-    }
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-xl">
           <h1 className="font-display text-2xl font-bold text-[#F3EFE6]">Passive Skill Tree & Optimizer</h1>
           <p className="mt-1 text-sm text-[#969187]">
-            Interactive PoE 2 Dual Weapon Set constellation for <span className="text-[#DFB46B]">{build.characterName}</span> ·
-            Tuned to {build.playstyle.archetype} ({build.playstyle.contentFocus}).
+            Hardware-friendly HTML5 Canvas viewport for <span className="text-[#DFB46B]">{build.characterName}</span> ·
+            Hover any node for off-thread Web Worker DPS & EHP previews.
           </p>
         </div>
 
@@ -131,7 +172,7 @@ export function PassiveTreeView({
           <button
             type="button"
             onClick={handleRunOptimizer}
-            disabled={optimizing}
+            disabled={optimizing || build.passiveNodes.length === 0}
             className="inline-flex items-center gap-2 rounded-md bg-[#C89B54] px-4 py-2 text-sm font-semibold text-[#0D0E11] transition-colors hover:bg-[#DFB46B] disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {optimizing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
@@ -147,7 +188,7 @@ export function PassiveTreeView({
       )}
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
-        {/* Interactive Constellation Canvas */}
+        {/* Interactive Canvas Constellation */}
         <section className="rounded-lg border border-[#272B35] bg-[#14161B] xl:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#272B35] px-4 py-3">
             <div className="flex items-center gap-1 rounded-md bg-[#0D0E11] p-1">
@@ -171,7 +212,7 @@ export function PassiveTreeView({
               <button
                 type="button"
                 aria-label="Zoom out passive tree"
-                onClick={() => setZoom((z) => Math.max(0.75, Math.round((z - 0.15) * 100) / 100))}
+                onClick={() => setZoom((z) => Math.max(0.45, Math.round((z - 0.15) * 100) / 100))}
                 className="rounded border border-[#2B2F3B] p-1.5 text-[#A8A297] hover:text-[#F3EFE6]"
               >
                 <ZoomOut className="h-4 w-4" />
@@ -182,90 +223,55 @@ export function PassiveTreeView({
               <button
                 type="button"
                 aria-label="Zoom in passive tree"
-                onClick={() => setZoom((z) => Math.min(1.45, Math.round((z + 0.15) * 100) / 100))}
+                onClick={() => setZoom((z) => Math.min(2.4, Math.round((z + 0.15) * 100) / 100))}
                 className="rounded border border-[#2B2F3B] p-1.5 text-[#A8A297] hover:text-[#F3EFE6]"
               >
                 <ZoomIn className="h-4 w-4" />
               </button>
+              <button
+                type="button"
+                aria-label="Reset passive tree view"
+                onClick={() => {
+                  setZoom(1);
+                  setResetSignal((s) => s + 1);
+                }}
+                className="rounded border border-[#2B2F3B] p-1.5 text-[#A8A297] hover:text-[#F3EFE6]"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
             </div>
           </div>
 
-          <div
-            data-testid="passive-tree-canvas"
-            className="relative h-[440px] overflow-auto bg-[#0C0D11]"
-          >
-            <svg
-              viewBox="0 0 700 540"
-              style={{ width: `${Math.round(100 * zoom)}%`, height: `${Math.round(100 * zoom)}%` }}
-              className="min-h-full min-w-full select-none"
-              role="img"
-              aria-label={`Passive skill tree constellation for ${build.characterName}`}
+          {build.passiveNodes.length === 0 ? (
+            <div
+              data-testid="passive-tree-empty"
+              className="flex h-[440px] flex-col items-center justify-center bg-[#0C0D11] px-6 text-center"
             >
-              {/* Subtle Astrolabe Background Rings */}
-              <circle cx="340" cy="260" r="95" fill="none" stroke="#1A1D25" strokeWidth="1" />
-              <circle cx="340" cy="260" r="185" fill="none" stroke="#171A21" strokeWidth="1" strokeDasharray="4 6" />
-              <circle cx="340" cy="260" r="275" fill="none" stroke="#14171E" strokeWidth="1" />
-
-              {/* Connections */}
-              {edges.map((edge, idx) => (
-                <line
-                  key={idx}
-                  x1={edge.from.x}
-                  y1={edge.from.y}
-                  x2={edge.to.x}
-                  y2={edge.to.y}
-                  stroke={edge.bothAllocated ? '#C89B54' : '#292D38'}
-                  strokeWidth={edge.bothAllocated ? 2.2 : 1.2}
-                  strokeOpacity={edge.bothAllocated ? 0.85 : 0.7}
-                />
-              ))}
-
-              {/* Nodes */}
-              {build.passiveNodes.map((node) => {
-                const dimmed = weaponSetFilter !== 'All' && node.weaponSet !== weaponSetFilter;
-                const isSelected = selectedNode?.id === node.id;
-                const isRefund = refundIds.has(node.id);
-                const isAllocTarget = allocateIds.has(node.id);
-                const radius = node.kind === 'Keystone' || node.kind === 'Start' ? 16 : node.kind === 'Ascendancy' ? 15 : 12;
-
-                let fill = node.allocated ? '#262015' : '#151820';
-                let stroke = node.allocated ? '#C89B54' : '#3E4352';
-                if (node.weaponSet === 'Set II' && node.allocated) stroke = '#4B8FD6';
-                if (isRefund) {
-                  fill = '#2D1518';
-                  stroke = '#E05A64';
-                } else if (isAllocTarget) {
-                  fill = '#142B21';
-                  stroke = '#5CC08C';
-                }
-
-                return (
-                  <g
-                    key={node.id}
-                    transform={`translate(${node.x}, ${node.y})`}
-                    opacity={dimmed ? 0.25 : 1}
-                    className="cursor-pointer"
-                    onClick={() => setSelectedNodeId(node.id)}
-                  >
-                    {isSelected && (
-                      <circle r={radius + 6} fill="none" stroke="#F3EFE6" strokeWidth="1.5" strokeDasharray="3 3" />
-                    )}
-                    <circle r={radius} fill={fill} stroke={stroke} strokeWidth={isSelected ? 2.5 : 2} />
-                    <text
-                      y={radius + 14}
-                      textAnchor="middle"
-                      fill={isRefund ? '#F09199' : isAllocTarget ? '#7ED9AA' : node.allocated ? '#E6E2D8' : '#7D818E'}
-                      fontSize="10.5"
-                      fontFamily="Plus Jakarta Sans, sans-serif"
-                      fontWeight={node.kind === 'Keystone' || node.allocated ? 600 : 400}
-                    >
-                      {node.name}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
+              <Compass className="h-9 w-9 text-[#525663]" aria-hidden="true" />
+              <h2 className="mt-3 font-display text-lg font-semibold text-[#E6E2D8]">
+                No Passive Tree Nodes Imported
+              </h2>
+              <p className="mt-1.5 max-w-md text-sm text-[#969187]">
+                This build import did not include passive node coordinates or definitions. Include a{' '}
+                <span className="font-mono text-[#CFCBC1]">passiveNodes</span> array in your BuildPlanner JSON to inspect, pan/zoom on Canvas, and preview node deltas in the Web Worker.
+              </p>
+            </div>
+          ) : (
+            <PassiveTreeCanvas
+              characterName={build.characterName}
+              nodes={build.passiveNodes}
+              selectedNodeId={selectedNode?.id || ''}
+              weaponSetFilter={weaponSetFilter}
+              refundIds={refundIds}
+              allocateIds={allocateIds}
+              zoom={zoom}
+              resetSignal={resetSignal}
+              hoverPreview={hoverPreview}
+              onZoomChange={setZoom}
+              onSelectNode={setSelectedNodeId}
+              onHoverNode={handleHoverNode}
+            />
+          )}
 
           {/* Selected Node Inspector Bar */}
           {selectedNode && (
@@ -303,10 +309,10 @@ export function PassiveTreeView({
           {!plan ? (
             <div className="mt-8 space-y-4 text-sm text-[#969187]">
               <p>
-                Run <strong className="text-[#E6E2D8]">Optimize for Playstyle</strong> to audit dead nodes (such as Critical Strike passives paired with Controlled Destruction), balance Dual Weapon Set I/II points, and pick an endgame Distilled Emotion Amulet Anoint.
+                Run <strong className="text-[#E6E2D8]">Optimize for Playstyle</strong> to audit dead nodes (such as Critical Strike passives paired with Controlled Destruction), balance Dual Weapon Set I/II points, and pick an endgame Distilled Emotion Amulet Anoint — computed client-side in a Web Worker.
               </p>
               <div className="border-t border-[#232730] pt-4 text-xs text-[#A8A297]">
-                <p>Current Anoint: <strong className="text-[#DFB46B]">{build.anointName}</strong></p>
+                <p>Current Anoint: <strong className="text-[#DFB46B]">{build.anointName || 'None'}</strong></p>
                 <p className="mt-1">Legend: Brass = Allocated · Blue = Weapon Set II · Crimson = Suggested Refund · Emerald = Suggested Allocate</p>
               </div>
             </div>

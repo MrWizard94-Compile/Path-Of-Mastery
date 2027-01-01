@@ -22,25 +22,21 @@ import {
   listConfiguredAiProviders,
 } from './server/aiProviders';
 import { readStore, writeStore } from './server/store';
-import {
-  computeBuildMetrics,
-  generateBuiltInChatAdvice,
-  generateTreeOptimizationPlan,
-} from './src/lib/buildEngine';
-import { evaluateItemUpgrade, parsePoe2ClipboardItem } from './src/lib/itemParser';
 import { normalizeGggCharacter, parseBuildPlannerJson } from './src/lib/poe2Schema';
-import {
-  COMPENDIUM_CLASSES,
-  COMPENDIUM_GEMS,
-  COMPENDIUM_MECHANICS,
-} from './src/data/poe2Compendium';
-import type { AiProviderInfo, ItemSlot, Poe2Build } from './src/types/poe2';
+import type {
+  AiProviderInfo,
+  BuildMetrics,
+  ChatMessage,
+  Poe2Build,
+  TreeSwapRecommendation,
+  UpgradeEvaluation,
+} from './src/types/poe2';
 
 const POE_AUTHORIZE_URL = 'https://www.pathofexile.com/oauth/authorize';
 const POE_TOKEN_URL = 'https://www.pathofexile.com/oauth/token';
 const POE_API_BASE = 'https://api.pathofexile.com';
 const POE_SCOPE = 'account:profile account:characters';
-const POE_USER_AGENT = 'OAuth ExileForge/1.0 (Path of Exile 2 Build Workbench)';
+const POE_USER_AGENT = 'OAuth PathOfMastery/1.0 (Path of Exile 2 Build Workbench)';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -234,11 +230,13 @@ app.post('/api/poe/sync/:name', async (req, res) => {
       },
     });
     if (!resp.ok) {
-      res.status(resp.status).json({ error: `Failed to sync character (${resp.status}). Ensure character is logged into a town recently.` });
+      res.status(resp.status).json({
+        error: `Failed to sync character (${resp.status}). Ensure character is logged into a town recently.`,
+      });
       return;
     }
     const payload = (await resp.json()) as Record<string, unknown>;
-    const normalized = normalizeGggCharacter(payload, session.accountName || 'PoE 2 Account');
+    const normalized = normalizeGggCharacter(payload, session.accountName || '');
     const store = readStore();
     const existingIdx = store.builds.findIndex(
       (b) => b.characterName.toLowerCase() === normalized.characterName.toLowerCase(),
@@ -259,7 +257,7 @@ app.post('/api/poe/sync/:name', async (req, res) => {
 });
 
 // ============================================================================
-// 3. Build Roster, Import (BuildPlanner JSON), & Playstyle Persistence
+// 3. Lightweight Build Storage (All Build Math Runs 100% Client-Side in Worker)
 // ============================================================================
 app.get('/api/builds', (_req, res) => {
   const store = readStore();
@@ -307,204 +305,120 @@ app.put('/api/builds/:id', (req, res) => {
 app.delete('/api/builds/:id', (req, res) => {
   const id = String(req.params.id || '');
   const store = readStore();
-  if (store.builds.length <= 1) {
-    res.status(400).json({ error: 'Keep at least one build in your workbench.' });
-    return;
-  }
   const next = store.builds.filter((b) => b.id !== id);
   if (next.length === store.builds.length) {
     res.status(404).json({ error: 'Build not found.' });
     return;
   }
   store.builds = next;
-  delete store.chats[id];
   writeStore(store);
   res.json({ ok: true });
 });
 
 // ============================================================================
-// 4. Multi-Provider AI Subscription Proxy (OpenAI / Anthropic / OpenRouter / Ollama / Built-in)
+// 4. Thin External AI Subscription Proxy (Zero Build Math on Server)
 // ============================================================================
 app.get('/api/ai/providers', (_req, res) => {
   res.json({ providers: listConfiguredAiProviders() });
 });
 
-app.post('/api/ai/analyze-item', async (req, res) => {
-  const buildId = typeof req.body?.buildId === 'string' ? req.body.buildId : '';
-  const rawItemText = typeof req.body?.rawItemText === 'string' ? req.body.rawItemText : '';
-  const targetSlot = typeof req.body?.targetSlot === 'string' ? (req.body.targetSlot as ItemSlot) : undefined;
+app.post('/api/ai/narrate-item', async (req, res) => {
+  const build = req.body?.build as Poe2Build | undefined;
+  const metrics = req.body?.metrics as BuildMetrics | undefined;
+  const evaluation = req.body?.evaluation as UpgradeEvaluation | undefined;
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
-  const store = readStore();
-  const build = store.builds.find((b) => b.id === buildId);
-  if (!build) {
-    res.status(404).json({ error: 'Active build not found.' });
+  if (!build || !metrics || !evaluation || providerId === 'built-in') {
+    res.status(400).json({ error: 'Missing build, metrics, evaluation, or external providerId.' });
     return;
   }
 
   try {
-    const parsedItem = parsePoe2ClipboardItem(rawItemText, targetSlot);
-    const metrics = computeBuildMetrics(build);
-    const evaluation = evaluateItemUpgrade(build, metrics, parsedItem, targetSlot);
-
-    const article = evaluation.verdict === 'Upgrade' ? 'an' : 'a';
-    let aiNarrative = `Based on your **${build.playstyle.archetype}** setup (${build.playstyle.contentFocus}), **${evaluation.candidate.name}** is ${article} **${evaluation.verdict}** over ${evaluation.current?.name || 'an empty slot'}. ${evaluation.highlights[0]} ${evaluation.warnings[0] ? `Watch out: ${evaluation.warnings[0]}` : ''} Recommended socket: ${evaluation.runeRecommendation}`;
-    let providerUsed = 'ExileForge Built-in Theorycraft Engine';
-
-    if (providerId !== 'built-in') {
-      try {
-        const sysPrompt = buildSystemPromptForPoe2(build, metrics);
-        const prompt = `Evaluate this candidate Path of Exile 2 item for slot ${evaluation.candidate.slot} compared to currently equipped ${evaluation.current?.name || 'none'}:
+    const sysPrompt = buildSystemPromptForPoe2(build, metrics);
+    const prompt = `Evaluate this candidate Path of Exile 2 item for slot ${evaluation.candidate.slot} compared to currently equipped ${evaluation.current?.name || 'none'}:
 Candidate: ${evaluation.candidate.name} (${evaluation.candidate.baseType})
 Mods: ${[...evaluation.candidate.implicits, ...evaluation.candidate.explicits].join('; ')}
 Computed Deltas: DPS ${evaluation.delta.estimatedDpsPct}%, EHP ${evaluation.delta.ehpDelta}, Spirit ${evaluation.delta.spirit}, Life ${evaluation.delta.life}, ES ${evaluation.delta.energyShield}, Res (F:${evaluation.delta.fireRes}/C:${evaluation.delta.coldRes}/L:${evaluation.delta.lightningRes}/Ch:${evaluation.delta.chaosRes}).
 Give a concise 3-4 sentence verdict tailored to the player's playstyle, crafting/rune advice, and whether it's worth buying at ${build.playstyle.budgetTier}.`;
-        const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
-        if (external) {
-          aiNarrative = external.text;
-          providerUsed = external.providerLabel;
-        }
-      } catch (aiErr) {
-        console.warn('External AI fallback to built-in engine for item analysis:', aiErr);
-      }
+    const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
+    if (!external) {
+      res.status(400).json({ error: 'Selected external AI provider is not configured.' });
+      return;
     }
-
-    res.json({
-      evaluation: {
-        ...evaluation,
-        aiNarrative,
-        providerUsed,
-      },
-    });
+    res.json({ aiNarrative: external.text, providerUsed: external.providerLabel });
   } catch (err) {
-    res.status(400).json({ error: err instanceof Error ? err.message : 'Could not parse item text.' });
+    console.warn('External AI item narration failed:', err);
+    res.status(502).json({ error: 'External AI provider did not respond.' });
   }
 });
 
-app.post('/api/ai/optimize-tree', async (req, res) => {
-  const buildId = typeof req.body?.buildId === 'string' ? req.body.buildId : '';
+app.post('/api/ai/narrate-tree', async (req, res) => {
+  const build = req.body?.build as Poe2Build | undefined;
+  const metrics = req.body?.metrics as BuildMetrics | undefined;
+  const swaps = Array.isArray(req.body?.swaps) ? (req.body.swaps as TreeSwapRecommendation[]) : [];
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
-  const store = readStore();
-  const build = store.builds.find((b) => b.id === buildId);
-  if (!build) {
-    res.status(404).json({ error: 'Active build not found.' });
+  if (!build || !metrics || providerId === 'built-in') {
+    res.status(400).json({ error: 'Missing build, metrics, or external providerId.' });
     return;
   }
 
-  const metrics = computeBuildMetrics(build);
-  const plan = generateTreeOptimizationPlan(build, metrics);
-
-  if (providerId !== 'built-in') {
-    try {
-      const sysPrompt = buildSystemPromptForPoe2(build, metrics);
-      const prompt = `Review these candidate passive tree swaps for ${build.characterName} (${build.playstyle.archetype}, ${build.playstyle.contentFocus}):
-${plan.swaps.map((s) => `- Refund ${s.refundNodeName} -> Allocate ${s.allocateNodeName}`).join('\n')}
+  try {
+    const sysPrompt = buildSystemPromptForPoe2(build, metrics);
+    const prompt = `Review these candidate passive tree swaps for ${build.characterName} (${build.playstyle.archetype}, ${build.playstyle.contentFocus}):
+${swaps.map((s) => `- Refund ${s.refundNodeName} -> Allocate ${s.allocateNodeName}`).join('\n')}
 Provide a sharp 2-3 sentence summary explaining how these swaps and Dual Weapon Set I/II specialization improve gameplay feel.`;
-      const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
-      if (external) {
-        plan.summary = external.text;
-        plan.providerUsed = external.providerLabel;
-      }
-    } catch (aiErr) {
-      console.warn('External AI fallback to built-in engine for tree optimization:', aiErr);
+    const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
+    if (!external) {
+      res.status(400).json({ error: 'Selected external AI provider is not configured.' });
+      return;
     }
+    res.json({ summary: external.text, providerUsed: external.providerLabel });
+  } catch (err) {
+    console.warn('External AI tree narration failed:', err);
+    res.status(502).json({ error: 'External AI provider did not respond.' });
   }
-
-  res.json({ plan });
 });
 
-app.get('/api/ai/chat/:buildId', (req, res) => {
-  const buildId = String(req.params.buildId || '');
-  const store = readStore();
-  res.json({ messages: store.chats[buildId] || [] });
-});
-
-app.delete('/api/ai/chat/:buildId', (req, res) => {
-  const buildId = String(req.params.buildId || '');
-  const store = readStore();
-  store.chats[buildId] = [];
-  writeStore(store);
-  res.json({ ok: true });
-});
-
-app.post('/api/ai/chat/:buildId', async (req, res) => {
-  const buildId = String(req.params.buildId || '');
+app.post('/api/ai/chat-external', async (req, res) => {
+  const build = req.body?.build as Poe2Build | undefined;
+  const metrics = req.body?.metrics as BuildMetrics | undefined;
+  const history = Array.isArray(req.body?.history)
+    ? (req.body.history as Pick<ChatMessage, 'role' | 'content'>[])
+    : [];
   const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
-  if (!message) {
-    res.status(400).json({ error: 'Enter a question for your build advisor.' });
+  if (!build || !metrics || !message || providerId === 'built-in') {
+    res.status(400).json({ error: 'Missing build context, message, or external providerId.' });
     return;
   }
 
-  const store = readStore();
-  const build = store.builds.find((b) => b.id === buildId);
-  if (!build) {
-    res.status(404).json({ error: 'Build not found.' });
-    return;
-  }
-
-  const history = store.chats[buildId] || [];
-  const userMsg = {
-    id: `msg-u-${Date.now()}`,
-    role: 'user' as const,
-    content: message,
-    timestamp: new Date().toISOString(),
-  };
-
-  const metrics = computeBuildMetrics(build);
-  let replyContent = generateBuiltInChatAdvice(build, metrics, message);
-  let providerUsed = 'ExileForge Built-in Theorycraft Engine';
-
-  if (providerId !== 'built-in') {
-    try {
-      const sysPrompt = buildSystemPromptForPoe2(build, metrics);
-      const external = await callExternalAiProvider(providerId, sysPrompt, history, message);
-      if (external) {
-        replyContent = external.text;
-        providerUsed = external.providerLabel;
-      }
-    } catch (aiErr) {
-      console.warn('External AI provider error, falling back to built-in engine:', aiErr);
-      replyContent += '\n\n*(Selected external AI provider did not respond; answered with Built-in PoE 2 Theorycraft Engine.)*';
+  try {
+    const sysPrompt = buildSystemPromptForPoe2(build, metrics);
+    const external = await callExternalAiProvider(providerId, sysPrompt, history, message);
+    if (!external) {
+      res.status(400).json({ error: 'Selected external AI provider is not configured.' });
+      return;
     }
+    res.json({ reply: external.text, providerUsed: external.providerLabel });
+  } catch (err) {
+    console.warn('External AI chat proxy failed:', err);
+    res.status(502).json({ error: 'External AI provider did not respond.' });
   }
-
-  const assistantMsg = {
-    id: `msg-a-${Date.now() + 1}`,
-    role: 'assistant' as const,
-    content: replyContent,
-    providerUsed,
-    timestamp: new Date().toISOString(),
-  };
-
-  store.chats[buildId] = [...history, userMsg, assistantMsg].slice(-40);
-  writeStore(store);
-
-  res.json({
-    userMessage: userMsg,
-    assistantMessage: assistantMsg,
-    messages: store.chats[buildId],
-  });
 });
 
 // ============================================================================
-// 5. Updated Path of Exile 2 Game Knowledge & Live League Check
+// 5. Live PoE 2 League Metadata Check (Static Game Bundle Served from /public/game-data/)
 // ============================================================================
-app.get('/api/game-data', (_req, res) => {
+app.get('/api/game-data/leagues', (_req, res) => {
   const store = readStore();
-  res.json({
-    meta: store.gameDataMeta,
-    gems: COMPENDIUM_GEMS,
-    mechanics: COMPENDIUM_MECHANICS,
-    classes: COMPENDIUM_CLASSES,
-  });
+  res.json({ meta: store.leagueMeta });
 });
 
 app.post('/api/game-data/sync', async (_req, res) => {
   const store = readStore();
-  let liveLeagues = store.gameDataMeta.liveLeagues;
+  let liveLeagues = store.leagueMeta.liveLeagues;
   let syncedLive = false;
 
   try {
@@ -528,11 +442,10 @@ app.post('/api/game-data/sync', async (_req, res) => {
       }
     }
   } catch {
-    // Graceful fallback to curated PoE 2 snapshot
+    // Graceful fallback if live league API is unreachable
   }
 
-  store.gameDataMeta = {
-    ...store.gameDataMeta,
+  store.leagueMeta = {
     lastCheckedAt: new Date().toISOString(),
     liveLeagues,
   };
@@ -540,10 +453,10 @@ app.post('/api/game-data/sync', async (_req, res) => {
 
   res.json({
     syncedLive,
-    meta: store.gameDataMeta,
+    meta: store.leagueMeta,
     note: syncedLive
       ? 'Synced active Path of Exile 2 leagues directly from api.pathofexile.com.'
-      : 'Verified against latest curated Patch 0.2.1 Dawn of the Hunt compendium snapshot.',
+      : 'Verified against versioned Path of Exile 2 data bundle.',
   });
 });
 
@@ -567,7 +480,7 @@ async function startServer() {
   }
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`ExileForge server listening on http://0.0.0.0:${port}`);
+    console.log(`Path Of Mastery server listening on http://0.0.0.0:${port}`);
   });
 }
 
