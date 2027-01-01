@@ -1,0 +1,6 @@
+{
+  "name": "ExileForge — Path of Exile 2 Build Workbench",
+  "description": "Import and sync Path of Exile 2 characters via the official PoE 2 API or native BuildPlanner JSON, analyze item upgrades, optimize passive skill trees for your playstyle with your own AI subscriptions, and browse updated PoE 2 mechanics and gems.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

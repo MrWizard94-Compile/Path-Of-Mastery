@@ -1,0 +1,259 @@
+import { useEffect, useRef, useState } from 'react';
+import { Bot, Send, Trash2 } from 'lucide-react';
+import type { AiProviderInfo, BuildMetrics, ChatMessage, Poe2Build } from '../types/poe2';
+import { RichText } from './RichText';
+
+interface AiAdvisorViewProps {
+  build: Poe2Build;
+  metrics: BuildMetrics;
+  providers: AiProviderInfo[];
+  selectedProvider: AiProviderInfo['id'];
+  onSelectProvider: (id: AiProviderInfo['id']) => void;
+}
+
+const QUICK_PROMPTS = [
+  'How do I survive T15 Waystones and fix my Chaos Resistance?',
+  'What are my top 3 highest-impact gear upgrades for my budget?',
+  'Audit my Spirit reservation and Support Gem links.',
+  'Which passive nodes should I respec for my playstyle?',
+];
+
+export function AiAdvisorView({
+  build,
+  metrics,
+  providers,
+  selectedProvider,
+  onSelectProvider,
+}: AiAdvisorViewProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingHistory(true);
+    fetch(`/api/ai/chat/${encodeURIComponent(build.id)}`)
+      .then((r) => r.json())
+      .then((data: { messages?: ChatMessage[] }) => {
+        if (active) setMessages(data.messages || []);
+      })
+      .catch(() => {
+        if (active) setMessages([]);
+      })
+      .finally(() => {
+        if (active) setLoadingHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [build.id]);
+
+  useEffect(() => {
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+    }
+  }, [messages.length]);
+
+  const sendMessage = async (textToSend: string) => {
+    const trimmed = textToSend.trim();
+    if (!trimmed) {
+      setError('Enter a question for your build advisor.');
+      return;
+    }
+    setError(null);
+    setSending(true);
+    try {
+      const resp = await fetch(`/api/ai/chat/${encodeURIComponent(build.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: trimmed, providerId: selectedProvider }),
+      });
+      const data = (await resp.json()) as { messages?: ChatMessage[]; error?: string };
+      if (!resp.ok || !data.messages) {
+        throw new Error(data.error || 'Advisor request failed.');
+      }
+      setMessages(data.messages);
+      setInput('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to send message.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleClearChat = async () => {
+    await fetch(`/api/ai/chat/${encodeURIComponent(build.id)}`, { method: 'DELETE' });
+    setMessages([]);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-[#F3EFE6]">AI Build Advisor</h1>
+          <p className="mt-1 text-sm text-[#969187]">
+            Grounded in <span className="text-[#DFB46B]">{build.characterName}</span>’s live gear, Spirit budget ({metrics.spiritReserved}/{metrics.spiritTotal}), and {build.playstyle.archetype} playstyle.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleClearChat}
+          disabled={messages.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-md border border-[#2D323E] bg-[#14161B] px-3 py-2 text-xs font-medium text-[#A8A297] hover:text-[#E6E2D8] disabled:opacity-40 whitespace-nowrap shrink-0"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          Clear Thread
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* Left: AI Subscription Providers Panel (Zero API Key Inputs in UI) */}
+        <aside className="rounded-lg border border-[#272B35] bg-[#14161B] p-5 xl:col-span-4">
+          <h2 className="font-display text-base font-semibold text-[#F3EFE6]">AI Subscription Provider</h2>
+          <p className="mt-1 text-xs text-[#969187]">
+            Route analysis to your own AI subscription via server environment variables — zero vendor lock-in.
+          </p>
+
+          <div className="mt-4 space-y-2" role="radiogroup" aria-label="Select AI Provider">
+            {providers.map((provider) => {
+              const active = selectedProvider === provider.id;
+              return (
+                <button
+                  key={provider.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  disabled={!provider.configured}
+                  onClick={() => onSelectProvider(provider.id)}
+                  className={`w-full rounded-md border px-3.5 py-3 text-left transition-colors ${
+                    active
+                      ? 'border-[#C89B54] bg-[#1C1A15]'
+                      : provider.configured
+                        ? 'border-[#272B35] bg-[#101217] hover:border-[#3E4352]'
+                        : 'border-[#20232C] bg-[#0F1115] opacity-65 cursor-not-allowed'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-[#F3EFE6]">{provider.label}</span>
+                    <span className={`text-[11px] font-medium ${provider.configured ? 'text-[#5CC08C]' : 'text-[#8E897F]'}`}>
+                      {provider.configured ? 'Ready' : 'Env Required'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 font-mono text-[11px] text-[#8E897F]">
+                    {provider.model} · {provider.envVarHint}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-5 border-t border-[#232730] pt-4 text-xs text-[#969187]">
+            <p className="font-medium text-[#CFCBC1]">Bring Your Own Subscription</p>
+            <p className="mt-1 leading-relaxed">
+              Configure <span className="font-mono text-[#E6E2D8]">OPENAI_API_KEY</span>,{' '}
+              <span className="font-mono text-[#E6E2D8]">ANTHROPIC_API_KEY</span>,{' '}
+              <span className="font-mono text-[#E6E2D8]">OPENROUTER_API_KEY</span>, or{' '}
+              <span className="font-mono text-[#E6E2D8]">OLLAMA_BASE_URL</span> in your server secrets. Keys stay strictly server-side and are never entered in the browser.
+            </p>
+          </div>
+        </aside>
+
+        {/* Right: Chat Thread + Quick Prompts */}
+        <section className="flex h-[560px] flex-col rounded-lg border border-[#272B35] bg-[#14161B] xl:col-span-8">
+          <div ref={scrollContainerRef} className="flex-1 space-y-4 overflow-y-auto p-5">
+            {loadingHistory ? (
+              <p className="text-sm text-[#8E897F]">Loading conversation...</p>
+            ) : messages.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center text-center">
+                <Bot className="h-9 w-9 text-[#525663]" aria-hidden="true" />
+                <h2 className="mt-3 font-display text-lg font-semibold text-[#E6E2D8]">
+                  Ask About {build.characterName}
+                </h2>
+                <p className="mt-1.5 max-w-md text-sm text-[#969187]">
+                  Discuss crafting targets, Support Gem conflicts, Spirit allocation, or Weapon Set II bossing strategies.
+                </p>
+              </div>
+            ) : (
+              messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-lg px-4 py-3 text-sm leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-[#232018] text-[#F5E6C8] border border-[#3E3524]'
+                        : 'bg-[#101217] text-[#DFDBD2] border border-[#242832]'
+                    }`}
+                  >
+                    <RichText text={msg.content} />
+                  </div>
+                  <div className="mt-1 px-1 text-[11px] text-[#7D7970]">
+                    {msg.role === 'user' ? 'You' : msg.providerUsed || 'Advisor'}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Quick Prompt Bar */}
+          <div className="border-t border-[#232730] bg-[#111318] px-4 py-2.5">
+            <div className="flex flex-wrap gap-2">
+              {QUICK_PROMPTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => sendMessage(q)}
+                  className="rounded border border-[#2A2E3A] bg-[#181B22] px-2.5 py-1 text-xs text-[#C8C3B8] transition-colors hover:border-[#C89B54]/60 hover:text-[#F3EFE6] disabled:opacity-50"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Message Composer */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendMessage(input);
+            }}
+            className="border-t border-[#272B35] p-4"
+          >
+            {error && (
+              <p role="alert" className="mb-2 text-xs font-medium text-[#E05A64]">
+                {error}
+              </p>
+            )}
+            <div className="flex items-center gap-3">
+              <label htmlFor="advisor-chat-input" className="sr-only">
+                Ask your build advisor
+              </label>
+              <input
+                id="advisor-chat-input"
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={`Ask about ${build.characterName}'s gear, tree, or PoE 2 mechanics...`}
+                className="flex-1 rounded-md border border-[#2D323E] bg-[#0D0E11] px-3.5 py-2.5 text-sm text-[#E6E2D8] placeholder-[#6B6E7A] focus:border-[#C89B54] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={sending}
+                className="inline-flex items-center gap-2 rounded-md bg-[#C89B54] px-4 py-2.5 text-sm font-semibold text-[#0D0E11] transition-colors hover:bg-[#DFB46B] disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <Send className="h-4 w-4" />
+                {sending ? 'Thinking...' : 'Send'}
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </div>
+  );
+}

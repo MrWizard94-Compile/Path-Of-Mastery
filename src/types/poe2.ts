@@ -1,0 +1,271 @@
+export type ItemRarity = 'Normal' | 'Magic' | 'Rare' | 'Unique';
+
+export type ItemSlot =
+  | 'MainHand'
+  | 'OffHand'
+  | 'WeaponSet2Main'
+  | 'WeaponSet2Off'
+  | 'Helmet'
+  | 'BodyArmour'
+  | 'Gloves'
+  | 'Boots'
+  | 'Amulet'
+  | 'Ring1'
+  | 'Ring2'
+  | 'Belt';
+
+export interface ItemStats {
+  life: number;
+  energyShield: number;
+  mana: number;
+  armour: number;
+  evasion: number;
+  spirit: number;
+  fireRes: number;
+  coldRes: number;
+  lightningRes: number;
+  chaosRes: number;
+  strength: number;
+  dexterity: number;
+  intelligence: number;
+  spellDamagePct: number;
+  elementalDamagePct: number;
+  physicalDps: number;
+  elementalDps: number;
+  critChancePct: number;
+  castOrAttackSpeedPct: number;
+  movementSpeedPct: number;
+  gemLevels: number;
+  rarityFindPct: number;
+}
+
+export interface PoeItem {
+  id: string;
+  slot: ItemSlot;
+  name: string;
+  baseType: string;
+  rarity: ItemRarity;
+  itemLevel: number;
+  quality?: number;
+  runes?: string[];
+  implicits: string[];
+  explicits: string[];
+  stats: ItemStats;
+}
+
+export interface SupportGemSocket {
+  name: string;
+  tag: string;
+  manaMultiplier: number;
+  effectSummary: string;
+}
+
+export interface SkillSetup {
+  id: string;
+  gemName: string;
+  gemLevel: number;
+  quality: number;
+  category: 'Active' | 'Spirit' | 'Meta';
+  weaponSet: 'Both' | 'Set I' | 'Set II';
+  spiritCost: number;
+  manaCost: number;
+  estimatedDps: number;
+  tags: string[];
+  supports: SupportGemSocket[];
+}
+
+export interface PassiveNode {
+  id: string;
+  name: string;
+  kind: 'Start' | 'Small' | 'Notable' | 'Keystone' | 'Ascendancy' | 'Jewel';
+  x: number;
+  y: number;
+  allocated: boolean;
+  weaponSet: 'Shared' | 'Set I' | 'Set II';
+  category: 'Offense' | 'Defense' | 'Utility' | 'Spirit' | 'Crit' | 'Ailment';
+  stats: string[];
+  connections: string[];
+  pointCost: number;
+}
+
+export type PlaystyleArchetype =
+  | 'One-Button Mapper'
+  | 'Weapon-Swap Combo'
+  | 'Dodge-Roll Glass Cannon'
+  | 'Facetank Bruiser'
+  | 'Minion & Aura Commander';
+
+export type ContentFocus =
+  | 'Waystone T15+ Mapping'
+  | 'Pinnacle Bosses'
+  | 'Trial of the Sekhemas'
+  | 'Trial of Chaos / Simulacrum';
+
+export type BudgetTier = 'League Start / SSF' | 'Mid-Game (1–10 Div)' | 'Endgame (20+ Div)';
+
+export interface PlaystyleProfile {
+  archetype: PlaystyleArchetype;
+  contentFocus: ContentFocus;
+  budgetTier: BudgetTier;
+  /** 0 = Pure Clear Speed, 100 = Pure Single-Target Bossing */
+  bossingWeight: number;
+  /** 0 = Max Glass Cannon DPS, 100 = Max Survivability / Hardcore */
+  defenseWeight: number;
+  /** 0 = Low Button Intensity, 100 = High APM Combo Rotations */
+  comboTolerance: number;
+  notes: string;
+}
+
+export interface Poe2Build {
+  id: string;
+  characterName: string;
+  accountName: string;
+  league: string;
+  className: string;
+  ascendancy: string;
+  level: number;
+  source: 'GGG API Sync' | 'BuildPlanner JSON' | 'Curated Template';
+  lastSyncedAt: string;
+  emblemUrl: string;
+  baseAttributes: {
+    strength: number;
+    dexterity: number;
+    intelligence: number;
+  };
+  baseSpirit: number;
+  items: PoeItem[];
+  skills: SkillSetup[];
+  passiveNodes: PassiveNode[];
+  anointName: string;
+  playstyle: PlaystyleProfile;
+}
+
+export interface BuildMetrics {
+  life: number;
+  energyShield: number;
+  mana: number;
+  effectiveHp: number;
+  armour: number;
+  evasion: number;
+  spiritTotal: number;
+  spiritReserved: number;
+  spiritAvailable: number;
+  resistances: {
+    fire: number;
+    cold: number;
+    lightning: number;
+    chaos: number;
+  };
+  attributes: {
+    strength: number;
+    dexterity: number;
+    intelligence: number;
+  };
+  primaryDps: number;
+  allocatedPassives: number;
+  weaponSet1Passives: number;
+  weaponSet2Passives: number;
+  weaknesses: string[];
+  strengths: string[];
+}
+
+export interface UpgradeDelta {
+  life: number;
+  energyShield: number;
+  mana: number;
+  armour: number;
+  evasion: number;
+  spirit: number;
+  fireRes: number;
+  coldRes: number;
+  lightningRes: number;
+  chaosRes: number;
+  estimatedDpsPct: number;
+  ehpDelta: number;
+  playstyleScoreDelta: number;
+}
+
+export interface UpgradeEvaluation {
+  verdict: 'Upgrade' | 'Sidegrade' | 'Downgrade';
+  confidence: 'High' | 'Medium';
+  candidate: PoeItem;
+  current: PoeItem | null;
+  delta: UpgradeDelta;
+  highlights: string[];
+  warnings: string[];
+  runeRecommendation: string;
+  aiNarrative?: string;
+  providerUsed?: string;
+}
+
+export interface TreeSwapRecommendation {
+  refundNodeId: string;
+  refundNodeName: string;
+  allocateNodeId: string;
+  allocateNodeName: string;
+  reason: string;
+  impactSummary: string;
+  priority: 'High' | 'Medium';
+}
+
+export interface TreeOptimizationPlan {
+  summary: string;
+  swaps: TreeSwapRecommendation[];
+  recommendedAnoint: {
+    notable: string;
+    distilledEmotions: string;
+    reason: string;
+  };
+  weaponSetTip: string;
+  providerUsed: string;
+}
+
+export interface CompendiumGem {
+  id: string;
+  name: string;
+  type: 'Active Skill' | 'Support' | 'Spirit';
+  attribute: 'Strength' | 'Dexterity' | 'Intelligence' | 'Hybrid';
+  weaponReq: string;
+  spiritCost?: number;
+  manaMultiplier?: number;
+  tier: number;
+  tags: string[];
+  summary: string;
+  synergies: string[];
+}
+
+export interface CompendiumMechanic {
+  id: string;
+  title: string;
+  category: 'Core Systems' | 'Combat & Ailments' | 'Defenses' | 'Endgame & Crafting';
+  patchTag: string;
+  summary: string;
+  formulaOrRule: string;
+  builderTakeaway: string;
+}
+
+export interface CompendiumClass {
+  name: string;
+  primaryAttributes: string;
+  ascendancies: {
+    name: string;
+    signature: string;
+  }[];
+  playstyleIdentity: string;
+}
+
+export interface AiProviderInfo {
+  id: 'built-in' | 'openai' | 'anthropic' | 'openrouter' | 'ollama' | 'custom';
+  label: string;
+  model: string;
+  configured: boolean;
+  envVarHint: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  providerUsed?: string;
+  timestamp: string;
+}
