@@ -299,7 +299,7 @@ test('versioned game data bundle exists and passes 100% mod parser coverage', ()
     gems: unknown[];
     mechanics: unknown[];
     classes: unknown[];
-    modParserCheck: { totalChecked: number; recognized: number; unrecognized: string[] };
+    modParserCheck: { checked: number; unrecognized: string[] };
   };
 
   assert.ok(bundle.bundleVersion.length > 0);
@@ -307,8 +307,35 @@ test('versioned game data bundle exists and passes 100% mod parser coverage', ()
   assert.ok(bundle.gems.length >= 20);
   assert.ok(bundle.mechanics.length >= 6);
   assert.ok(bundle.classes.length >= 8);
+  assert.ok(bundle.modParserCheck.checked >= 20, `Expected >=20 checked mods, got ${bundle.modParserCheck.checked}`);
   assert.equal(bundle.modParserCheck.unrecognized.length, 0);
-  assert.equal(bundle.modParserCheck.recognized, bundle.modParserCheck.totalChecked);
+});
+
+test('preserves reported skill DPS without penalty when no passive nodes are imported', () => {
+  const build = createBuildFixture();
+  build.passiveNodes = [];
+  const metrics = computeBuildMetrics(build);
+  assert.equal(metrics.primaryDps, 142500);
+});
+
+test('sanitizes malformed passiveNodes and invalid item slots safely during import', () => {
+  const malformed = JSON.stringify({
+    name: 'SanitizeTest',
+    class: 'Ranger',
+    items: [{ slot: 'InvalidSlotName', name: 'Weird Gear', itemLevel: 999 }],
+    passiveNodes: [null, 'bad-entry', { name: 'Partial Node', x: 'NaN', connections: 'not-an-array' }],
+  });
+  const parsed = parseBuildPlannerJson(malformed);
+  assert.equal(parsed.items[0].slot, 'MainHand');
+  assert.equal(parsed.items[0].itemLevel, 100);
+  assert.equal(parsed.passiveNodes.length, 1);
+  assert.deepEqual(parsed.passiveNodes[0].connections, []);
+  assert.deepEqual(parsed.passiveNodes[0].stats, []);
+  assert.equal(parsed.passiveNodes[0].x, 0);
+
+  // Must compute cleanly without throwing
+  const metrics = computeBuildMetrics(parsed);
+  assert.ok(Number.isFinite(metrics.effectiveHp));
 });
 
 test('generates grounded built-in chat advice referencing character stats', () => {

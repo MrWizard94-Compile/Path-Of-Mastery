@@ -83,28 +83,47 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
         }))
       : [];
 
-  const items: PoeItem[] = rawItems.map((entry: Record<string, unknown>, idx: number) => {
-    const implicits = Array.isArray(entry.implicits) ? entry.implicits.map(String) : [];
+  const VALID_SLOTS = new Set<ItemSlot>([
+    'MainHand',
+    'OffHand',
+    'WeaponSet2Main',
+    'WeaponSet2Off',
+    'Helmet',
+    'BodyArmour',
+    'Gloves',
+    'Boots',
+    'Amulet',
+    'Ring1',
+    'Ring2',
+    'Belt',
+  ]);
+  const VALID_NODE_KINDS = new Set<PassiveNode['kind']>(['Start', 'Small', 'Notable', 'Keystone', 'Ascendancy', 'Jewel']);
+  const VALID_NODE_SETS = new Set<PassiveNode['weaponSet']>(['Shared', 'Set I', 'Set II']);
+  const VALID_NODE_CATS = new Set<PassiveNode['category']>(['Offense', 'Defense', 'Crit', 'Utility', 'Spirit', 'Ailment']);
+
+  const items: PoeItem[] = rawItems.slice(0, 32).map((entry: Record<string, unknown>, idx: number) => {
+    const implicits = Array.isArray(entry.implicits) ? entry.implicits.slice(0, 20).map(String) : [];
     const explicits = Array.isArray(entry.explicits)
-      ? entry.explicits.map(String)
+      ? entry.explicits.slice(0, 30).map(String)
       : Array.isArray(entry.mods)
-        ? entry.mods.map(String)
+        ? entry.mods.slice(0, 30).map(String)
         : [];
-    const runes = Array.isArray(entry.runes) ? entry.runes.map(String) : undefined;
+    const runes = Array.isArray(entry.runes) ? entry.runes.slice(0, 6).map(String) : undefined;
     const stats =
       entry.stats && typeof entry.stats === 'object'
         ? emptyStats(entry.stats as Partial<ReturnType<typeof emptyStats>>)
         : extractStatsFromModLines([...(runes || []), ...implicits, ...explicits]);
+    const candidateSlot = String(entry.slot || 'MainHand') as ItemSlot;
 
     return {
-      id: String(entry.id || `imp-item-${idx}`),
-      slot: String(entry.slot || 'MainHand') as ItemSlot,
+      id: String(entry.id || `imp-item-${idx}`).slice(0, 64),
+      slot: VALID_SLOTS.has(candidateSlot) ? candidateSlot : 'MainHand',
       name: String(entry.name || entry.baseType || '').trim().slice(0, 64) || `Item ${idx + 1}`,
       baseType: String(entry.baseType || entry.base || '').trim().slice(0, 64),
       rarity: (['Normal', 'Magic', 'Rare', 'Unique'].includes(String(entry.rarity))
         ? String(entry.rarity)
         : 'Rare') as PoeItem['rarity'],
-      itemLevel: Math.max(0, Math.round(parseFiniteNumber(entry.itemLevel, 0))),
+      itemLevel: Math.max(0, Math.min(100, Math.round(parseFiniteNumber(entry.itemLevel, 0)))),
       runes,
       implicits,
       explicits,
@@ -113,34 +132,55 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   });
 
   const rawSkills = Array.isArray(parsed.skills) ? parsed.skills : [];
-  const skills: SkillSetup[] = rawSkills.map((s: Record<string, unknown>, idx: number) => ({
-    id: String(s.id || `imp-skill-${idx}`),
+  const skills: SkillSetup[] = rawSkills.slice(0, 30).map((s: Record<string, unknown>, idx: number) => ({
+    id: String(s.id || `imp-skill-${idx}`).slice(0, 64),
     gemName: String(s.gemName || s.name || '').trim().slice(0, 48) || `Skill ${idx + 1}`,
-    gemLevel: Math.max(0, Math.round(parseFiniteNumber(s.gemLevel ?? s.level, 0))),
-    quality: Math.max(0, Math.round(parseFiniteNumber(s.quality, 0))),
+    gemLevel: Math.max(0, Math.min(40, Math.round(parseFiniteNumber(s.gemLevel ?? s.level, 0)))),
+    quality: Math.max(0, Math.min(30, Math.round(parseFiniteNumber(s.quality, 0)))),
     category: s.category === 'Spirit' ? 'Spirit' : s.category === 'Meta' ? 'Meta' : 'Active',
     weaponSet: s.weaponSet === 'Set I' || s.weaponSet === 'Set II' ? s.weaponSet : 'Both',
     spiritCost: Math.max(0, Math.round(parseFiniteNumber(s.spiritCost, 0))),
     manaCost: Math.max(0, Math.round(parseFiniteNumber(s.manaCost, 0))),
     estimatedDps: Math.max(0, Math.round(parseFiniteNumber(s.estimatedDps, 0))),
-    tags: Array.isArray(s.tags) ? s.tags.map(String) : [],
+    tags: Array.isArray(s.tags) ? s.tags.slice(0, 12).map(String) : [],
     supports: Array.isArray(s.supports)
-      ? s.supports.map((sup: unknown) =>
+      ? s.supports.slice(0, 8).map((sup: unknown) =>
           typeof sup === 'string'
-            ? { name: sup, tag: '', manaMultiplier: 0, effectSummary: '' }
+            ? { name: sup.slice(0, 48), tag: '', manaMultiplier: 0, effectSummary: '' }
             : {
-                name: String((sup as Record<string, unknown>).name || ''),
-                tag: String((sup as Record<string, unknown>).tag || ''),
+                name: String((sup as Record<string, unknown>).name || '').slice(0, 48),
+                tag: String((sup as Record<string, unknown>).tag || '').slice(0, 32),
                 manaMultiplier: Math.max(0, Math.round(parseFiniteNumber((sup as Record<string, unknown>).manaMultiplier, 0))),
-                effectSummary: String((sup as Record<string, unknown>).effectSummary || ''),
+                effectSummary: String((sup as Record<string, unknown>).effectSummary || '').slice(0, 160),
               },
         )
       : [],
   }));
 
-  const passiveNodes: PassiveNode[] = Array.isArray(parsed.passiveNodes)
-    ? (parsed.passiveNodes as PassiveNode[])
-    : [];
+  const rawPassives = Array.isArray(parsed.passiveNodes) ? parsed.passiveNodes : [];
+  const passiveNodes: PassiveNode[] = rawPassives
+    .slice(0, 2500)
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)))
+    .map((entry, idx) => {
+      const kind = String(entry.kind || 'Small') as PassiveNode['kind'];
+      const weaponSet = String(entry.weaponSet || 'Shared') as PassiveNode['weaponSet'];
+      const category = String(entry.category || 'Utility') as PassiveNode['category'];
+      return {
+        id: String(entry.id || `node-${idx}`).slice(0, 64),
+        name: String(entry.name || `Node ${idx + 1}`).trim().slice(0, 64) || `Node ${idx + 1}`,
+        kind: VALID_NODE_KINDS.has(kind) ? kind : 'Small',
+        x: parseFiniteNumber(entry.x, 0),
+        y: parseFiniteNumber(entry.y, 0),
+        allocated: Boolean(entry.allocated),
+        weaponSet: VALID_NODE_SETS.has(weaponSet) ? weaponSet : 'Shared',
+        category: VALID_NODE_CATS.has(category) ? category : 'Utility',
+        stats: Array.isArray(entry.stats) ? entry.stats.slice(0, 12).map((s) => String(s).slice(0, 160)) : [],
+        connections: Array.isArray(entry.connections)
+          ? entry.connections.slice(0, 24).map((c) => String(c).slice(0, 64))
+          : [],
+        pointCost: Math.max(1, Math.min(20, Math.round(parseFiniteNumber(entry.pointCost, 1)))),
+      };
+    });
 
   const baseAttrRaw = parsed.baseAttributes as Record<string, unknown> | undefined;
   const anointName = String(parsed.anointName || '').trim() || extractAnointFromItems(items);

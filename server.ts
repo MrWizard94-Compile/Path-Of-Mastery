@@ -46,6 +46,7 @@ const BASE_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: true,
   sameSite: 'none' as const,
+  partitioned: true,
   path: '/',
 };
 
@@ -53,8 +54,43 @@ const STATE_COOKIE_BASE = {
   httpOnly: true,
   secure: true,
   sameSite: 'none' as const,
+  partitioned: true,
   path: '/auth/callback',
 };
+
+function requireSameOriginIfBrowser(req: express.Request, res: express.Response): boolean {
+  const origin = req.headers.origin;
+  if (origin && !isAllowedRequestOrigin(origin, req.headers.host)) {
+    res.status(403).json({ error: 'Forbidden cross-origin request.' });
+    return false;
+  }
+  return true;
+}
+
+const VALID_ARCHETYPES = new Set([
+  'One-Button Mapper',
+  'Weapon-Swap Combo',
+  'Dodge-Roll Glass Cannon',
+  'Facetank Bruiser',
+  'Minion & Aura Commander',
+]);
+const VALID_CONTENT = new Set([
+  'Waystone T15+ Mapping',
+  'Pinnacle Bosses',
+  'Trial of the Sekhemas',
+  'Trial of Chaos / Simulacrum',
+]);
+const VALID_BUDGETS = new Set([
+  'League Start / SSF',
+  'Mid-Game (1–10 Div)',
+  'Endgame (20+ Div)',
+]);
+
+function clampWeight(val: unknown, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
 
 // ============================================================================
 // 1. Official Path of Exile 2 OAuth 2.1 + PKCE Routes
@@ -161,7 +197,7 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
+  if (!isAllowedRequestOrigin(req.headers.origin, req.headers.host)) {
     res.status(403).json({ error: 'Forbidden origin' });
     return;
   }
@@ -203,7 +239,7 @@ app.get('/api/poe/characters', async (req, res) => {
 });
 
 app.post('/api/poe/sync/:name', async (req, res) => {
-  if (!isAllowedRequestOrigin(req.headers.origin)) {
+  if (!isAllowedRequestOrigin(req.headers.origin, req.headers.host)) {
     res.status(403).json({ error: 'Forbidden origin' });
     return;
   }
@@ -264,10 +300,15 @@ app.get('/api/builds', (_req, res) => {
 });
 
 app.post('/api/builds/import', (req, res) => {
+  if (!requireSameOriginIfBrowser(req, res)) return;
   const rawJson = typeof req.body?.rawJson === 'string' ? req.body.rawJson : '';
   try {
     const imported = parseBuildPlannerJson(rawJson);
     const store = readStore();
+    if (store.builds.length >= 100) {
+      res.status(400).json({ error: 'Maximum roster limit (100 builds) reached. Remove an older build first.' });
+      return;
+    }
     store.builds.unshift(imported);
     writeStore(store);
     res.status(201).json({ build: imported });
@@ -277,6 +318,7 @@ app.post('/api/builds/import', (req, res) => {
 });
 
 app.put('/api/builds/:id', (req, res) => {
+  if (!requireSameOriginIfBrowser(req, res)) return;
   const id = String(req.params.id || '');
   const store = readStore();
   const idx = store.builds.findIndex((b) => b.id === id);
@@ -286,14 +328,62 @@ app.put('/api/builds/:id', (req, res) => {
   }
 
   const current = store.builds[idx];
-  const patch = req.body as Partial<Poe2Build>;
+  const patch = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+    ? req.body
+    : {}) as Partial<Poe2Build>;
+
+  const nextPlaystyle = patch.playstyle && typeof patch.playstyle === 'object'
+    ? {
+        archetype: VALID_ARCHETYPES.has(String(patch.playstyle.archetype))
+          ? patch.playstyle.archetype
+          : current.playstyle.archetype,
+        contentFocus: VALID_CONTENT.has(String(patch.playstyle.contentFocus))
+          ? patch.playstyle.contentFocus
+          : current.playstyle.contentFocus,
+        budgetTier: VALID_BUDGETS.has(String(patch.playstyle.budgetTier))
+          ? patch.playstyle.budgetTier
+          : current.playstyle.budgetTier,
+        bossingWeight: clampWeight(patch.playstyle.bossingWeight, current.playstyle.bossingWeight),
+        defenseWeight: clampWeight(patch.playstyle.defenseWeight, current.playstyle.defenseWeight),
+        comboTolerance: clampWeight(patch.playstyle.comboTolerance, current.playstyle.comboTolerance),
+        notes:
+          typeof patch.playstyle.notes === 'string'
+            ? patch.playstyle.notes.slice(0, 1000)
+            : current.playstyle.notes,
+      }
+    : current.playstyle;
+
+  // Validate items/passiveNodes through canonical parser normalization when supplied
+  let nextItems = current.items;
+  let nextPassives = current.passiveNodes;
+  if (Array.isArray(patch.items) || Array.isArray(patch.passiveNodes)) {
+    try {
+      const validated = parseBuildPlannerJson(
+        JSON.stringify({
+          characterName: current.characterName,
+          className: current.className,
+          ascendancy: current.ascendancy,
+          level: current.level,
+          items: Array.isArray(patch.items) ? patch.items.slice(0, 32) : current.items,
+          passiveNodes: Array.isArray(patch.passiveNodes)
+            ? patch.passiveNodes.slice(0, 2500)
+            : current.passiveNodes,
+        }),
+      );
+      if (Array.isArray(patch.items)) nextItems = validated.items;
+      if (Array.isArray(patch.passiveNodes)) nextPassives = validated.passiveNodes;
+    } catch {
+      res.status(400).json({ error: 'Invalid items or passiveNodes payload.' });
+      return;
+    }
+  }
 
   const updated: Poe2Build = {
     ...current,
-    playstyle: patch.playstyle ? { ...current.playstyle, ...patch.playstyle } : current.playstyle,
-    passiveNodes: Array.isArray(patch.passiveNodes) ? patch.passiveNodes : current.passiveNodes,
-    items: Array.isArray(patch.items) ? patch.items : current.items,
-    anointName: typeof patch.anointName === 'string' ? patch.anointName.slice(0, 48) : current.anointName,
+    playstyle: nextPlaystyle,
+    passiveNodes: nextPassives,
+    items: nextItems,
+    anointName: typeof patch.anointName === 'string' ? patch.anointName.trim().slice(0, 48) : current.anointName,
   };
 
   store.builds[idx] = updated;
@@ -302,6 +392,7 @@ app.put('/api/builds/:id', (req, res) => {
 });
 
 app.delete('/api/builds/:id', (req, res) => {
+  if (!requireSameOriginIfBrowser(req, res)) return;
   const id = String(req.params.id || '');
   const store = readStore();
   const next = store.builds.filter((b) => b.id !== id);
@@ -322,12 +413,13 @@ app.get('/api/ai/providers', (_req, res) => {
 });
 
 app.post('/api/ai/narrate-item', async (req, res) => {
+  if (!requireSameOriginIfBrowser(req, res)) return;
   const build = req.body?.build as Poe2Build | undefined;
   const metrics = req.body?.metrics as BuildMetrics | undefined;
   const evaluation = req.body?.evaluation as UpgradeEvaluation | undefined;
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
-  if (!build || !metrics || !evaluation || providerId === 'built-in') {
+  if (!build || !metrics || !evaluation || !evaluation.candidate || !evaluation.delta || providerId === 'built-in') {
     res.status(400).json({ error: 'Missing build, metrics, evaluation, or external providerId.' });
     return;
   }
@@ -336,7 +428,7 @@ app.post('/api/ai/narrate-item', async (req, res) => {
     const sysPrompt = buildSystemPromptForPoe2(build, metrics);
     const prompt = `Evaluate this candidate Path of Exile 2 item for slot ${evaluation.candidate.slot} compared to currently equipped ${evaluation.current?.name || 'none'}:
 Candidate: ${evaluation.candidate.name} (${evaluation.candidate.baseType})
-Mods: ${[...evaluation.candidate.implicits, ...evaluation.candidate.explicits].join('; ')}
+Mods: ${[...(evaluation.candidate.implicits || []), ...(evaluation.candidate.explicits || [])].slice(0, 20).join('; ')}
 Computed Deltas: DPS ${evaluation.delta.estimatedDpsPct}%, EHP ${evaluation.delta.ehpDelta}, Spirit ${evaluation.delta.spirit}, Life ${evaluation.delta.life}, ES ${evaluation.delta.energyShield}, Res (F:${evaluation.delta.fireRes}/C:${evaluation.delta.coldRes}/L:${evaluation.delta.lightningRes}/Ch:${evaluation.delta.chaosRes}).
 Give a concise 3-4 sentence verdict tailored to the player's playstyle, crafting/rune advice, and whether it's worth buying at ${build.playstyle.budgetTier}.`;
     const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
@@ -352,9 +444,12 @@ Give a concise 3-4 sentence verdict tailored to the player's playstyle, crafting
 });
 
 app.post('/api/ai/narrate-tree', async (req, res) => {
+  if (!requireSameOriginIfBrowser(req, res)) return;
   const build = req.body?.build as Poe2Build | undefined;
   const metrics = req.body?.metrics as BuildMetrics | undefined;
-  const swaps = Array.isArray(req.body?.swaps) ? (req.body.swaps as TreeSwapRecommendation[]) : [];
+  const swaps = Array.isArray(req.body?.swaps)
+    ? (req.body.swaps as TreeSwapRecommendation[]).slice(0, 12)
+    : [];
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
 
   if (!build || !metrics || providerId === 'built-in') {
@@ -365,7 +460,7 @@ app.post('/api/ai/narrate-tree', async (req, res) => {
   try {
     const sysPrompt = buildSystemPromptForPoe2(build, metrics);
     const prompt = `Review these candidate passive tree swaps for ${build.characterName} (${build.playstyle.archetype}, ${build.playstyle.contentFocus}):
-${swaps.map((s) => `- Refund ${s.refundNodeName} -> Allocate ${s.allocateNodeName}`).join('\n')}
+${swaps.map((s) => `- Refund ${String(s.refundNodeName || '').slice(0, 64)} -> Allocate ${String(s.allocateNodeName || '').slice(0, 64)}`).join('\n')}
 Provide a sharp 2-3 sentence summary explaining how these swaps and Dual Weapon Set I/II specialization improve gameplay feel.`;
     const external = await callExternalAiProvider(providerId, sysPrompt, [], prompt);
     if (!external) {
@@ -380,10 +475,14 @@ Provide a sharp 2-3 sentence summary explaining how these swaps and Dual Weapon 
 });
 
 app.post('/api/ai/chat-external', async (req, res) => {
+  if (!requireSameOriginIfBrowser(req, res)) return;
   const build = req.body?.build as Poe2Build | undefined;
   const metrics = req.body?.metrics as BuildMetrics | undefined;
   const history = Array.isArray(req.body?.history)
     ? (req.body.history as Pick<ChatMessage, 'role' | 'content'>[])
+        .slice(-8)
+        .filter((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m?.content === 'string')
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }))
     : [];
   const message = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 2000) : '';
   const providerId = (typeof req.body?.providerId === 'string' ? req.body.providerId : 'built-in') as AiProviderInfo['id'];
@@ -415,7 +514,8 @@ app.get('/api/game-data/leagues', (_req, res) => {
   res.json({ meta: store.leagueMeta });
 });
 
-app.post('/api/game-data/sync', async (_req, res) => {
+app.post('/api/game-data/sync', async (req, res) => {
+  if (!requireSameOriginIfBrowser(req, res)) return;
   const store = readStore();
   let liveLeagues = store.leagueMeta.liveLeagues;
   let syncedLive = false;
@@ -467,7 +567,7 @@ async function startServer() {
   if (process.env['NODE_ENV'] !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

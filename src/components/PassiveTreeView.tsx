@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Check, Compass, RefreshCw, RotateCcw, Sparkles, ZoomIn, ZoomOut } from 'lucide-react';
 import type {
   AiProviderInfo,
@@ -51,8 +51,8 @@ export function PassiveTreeView({
   }
 
   const selectedNode = build.passiveNodes.find((n) => n.id === selectedNodeId) || build.passiveNodes[0] || null;
-  const refundIds = new Set(plan?.swaps.map((s) => s.refundNodeId) || []);
-  const allocateIds = new Set(plan?.swaps.map((s) => s.allocateNodeId) || []);
+  const refundIds = useMemo(() => new Set(plan?.swaps.map((s) => s.refundNodeId) || []), [plan]);
+  const allocateIds = useMemo(() => new Set(plan?.swaps.map((s) => s.allocateNodeId) || []), [plan]);
 
   // Hover preview executes 100% off-thread in the Web Worker so Canvas never stutters
   const handleHoverNode = useCallback(

@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { extractStatsFromModLines } from '../src/lib/itemParser';
-import type { CompendiumClass, CompendiumGem, CompendiumMechanic } from '../src/types/poe2';
+import { extractStatsFromModLines } from '../src/lib/itemParser.ts';
+import type { CompendiumClass, CompendiumGem, CompendiumMechanic } from '../src/types/poe2.ts';
 
 interface RawGameDataSource {
   schemaVersion: string;

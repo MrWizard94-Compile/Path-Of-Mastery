@@ -306,7 +306,7 @@ export function OverviewView({
                   onClick={() => onJumpToUpgrade(selectedItem.slot)}
                   className="rounded-md border border-[#383D4A] bg-[#1B1E25] px-3 py-1.5 text-xs font-medium text-[#DFB46B] transition-colors hover:border-[#C89B54] whitespace-nowrap shrink-0"
                 >
-                  Compare {SLOT_LABELS[selectedItem.slot]}
+                  Compare {SLOT_LABELS[selectedItem.slot] || selectedItem.slot}
                 </button>
               )}
             </div>
@@ -339,7 +339,7 @@ export function OverviewView({
                           }`}
                         >
                           <td className="px-5 py-2.5 text-xs text-[#969187] whitespace-nowrap">
-                            {SLOT_LABELS[item.slot]}
+                            {SLOT_LABELS[item.slot] || item.slot}
                           </td>
                           <td className="px-3 py-2.5">
                             <button
@@ -370,7 +370,9 @@ export function OverviewView({
                       {selectedItem.name}
                     </span>
                     <span className="ml-2 text-xs text-[#969187]">
-                      {selectedItem.rarity} · {selectedItem.baseType} · iLvl {selectedItem.itemLevel}
+                      {selectedItem.rarity}
+                      {selectedItem.baseType ? ` · ${selectedItem.baseType}` : ''}
+                      {selectedItem.itemLevel > 0 ? ` · iLvl ${selectedItem.itemLevel}` : ''}
                       {selectedItem.runes?.length ? ` · Runes: ${selectedItem.runes.join(', ')}` : ''}
                     </span>
                   </div>
@@ -611,13 +613,19 @@ export function OverviewView({
 
               <div className="border-t border-[#232730] pt-4">
                 <h3 className="text-xs font-semibold text-[#5CC08C]">Build Strengths</h3>
-                <ul className="mt-2 space-y-1.5 text-sm text-[#CFCBC1]">
-                  {metrics.strengths.map((s, i) => (
-                    <li key={i} className="leading-snug">
-                      • {s}
-                    </li>
-                  ))}
-                </ul>
+                {metrics.strengths.length > 0 ? (
+                  <ul className="mt-2 space-y-1.5 text-sm text-[#CFCBC1]">
+                    {metrics.strengths.map((s, i) => (
+                      <li key={i} className="leading-snug">
+                        • {s}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1.5 text-sm text-[#969187]">
+                    Import equipped gear, resistances, and skills to highlight endgame benchmarks.
+                  </p>
+                )}
               </div>
             </div>
           </section>

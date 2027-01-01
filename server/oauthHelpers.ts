@@ -37,12 +37,19 @@ export function getExpectedOrigin(): string {
   return new URL(getAppUrl()).origin;
 }
 
-export function isAllowedRequestOrigin(originHeader: string | undefined): boolean {
+export function isAllowedRequestOrigin(
+  originHeader: string | undefined,
+  hostHeader?: string | undefined,
+): boolean {
   if (!originHeader) return false;
   if (originHeader === getExpectedOrigin()) return true;
-  // Allow local dev origin when running locally
-  if (originHeader === 'http://localhost:3000' && getExpectedOrigin() === 'http://localhost:3000') {
-    return true;
+  if (hostHeader) {
+    try {
+      const parsedOrigin = new URL(originHeader);
+      if (parsedOrigin.host === hostHeader) return true;
+    } catch {
+      return false;
+    }
   }
   return false;
 }

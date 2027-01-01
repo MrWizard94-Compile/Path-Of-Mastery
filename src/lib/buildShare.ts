@@ -1,5 +1,7 @@
-import type { Poe2Build } from '../types/poe2';
-import { parseBuildPlannerJson } from './poe2Schema';
+import type { Poe2Build } from '../types/poe2.ts';
+import { parseBuildPlannerJson } from './poe2Schema.ts';
+
+const MAX_DECOMPRESSED_BYTES = 512 * 1024;
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -37,11 +39,35 @@ async function compressBytes(input: Uint8Array): Promise<Uint8Array> {
 
 async function decompressBytes(input: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') {
+    if (input.byteLength > MAX_DECOMPRESSED_BYTES) {
+      throw new Error('Build share payload exceeds maximum allowed size.');
+    }
     return input;
   }
   const stream = new Blob([new Uint8Array(input)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  const ab = await new Response(stream).arrayBuffer();
-  return new Uint8Array(ab);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > MAX_DECOMPRESSED_BYTES) {
+      await reader.cancel();
+      throw new Error('Build share payload exceeds maximum allowed size.');
+    }
+    chunks.push(value);
+  }
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
 }
 
 /**

@@ -4,8 +4,8 @@ import type {
   Poe2Build,
   TreeOptimizationPlan,
   TreeSwapRecommendation,
-} from '../types/poe2';
-import { extractStatsFromModLines } from './itemParser';
+} from '../types/poe2.ts';
+import { extractStatsFromModLines } from './itemParser.ts';
 
 /**
  * Computes complete PoE 2 character sheet metrics (Life, ES, Mana, Spirit, Resists, EHP, DPS, Weaknesses)
@@ -73,7 +73,7 @@ export function computeBuildMetrics(build: Poe2Build): BuildMetrics {
   const baseLife = 40 + build.level * 12 + strength * 2 + lifeFromGear;
   let life = hasCI ? 1 : Math.round(baseLife * (hasBloodMagic ? 1.1 : 1));
   let energyShield = Math.round(esFromGear * (1 + defenseNodes * 0.24));
-  let mana = hasBloodMagic ? 0 : Math.round((40 + build.level * 4 + intelligence * 2 + manaFromGear) * 1.45);
+  let mana = hasBloodMagic ? 0 : Math.round(40 + build.level * 4 + intelligence * 2 + manaFromGear);
 
   if (hasEB) {
     mana += energyShield;
@@ -106,7 +106,9 @@ export function computeBuildMetrics(build: Poe2Build): BuildMetrics {
     .filter((s) => s.category === 'Active' && s.estimatedDps > 0)
     .sort((a, b) => b.estimatedDps - a.estimatedDps)[0];
   const primaryDps = primarySkill
-    ? Math.round(primarySkill.estimatedDps * (1 + (offenseNodes - 4) * 0.04))
+    ? build.passiveNodes.length === 0
+      ? Math.round(primarySkill.estimatedDps)
+      : Math.round(primarySkill.estimatedDps * (1 + offenseNodes * 0.04))
     : 0;
 
   const allocatedPassives = allocatedNodes.reduce((sum, n) => sum + n.pointCost, 0);
@@ -341,8 +343,9 @@ export function generateTreeOptimizationPlan(
       ? `Low-APM setup (${ps.comboTolerance}% combo tolerance): keep 90% of points on Shared/Set I and bind only your single boss curse or warcry to Set II so the swap happens automatically.`
       : `Dual-Set optimization: allocate up to 24 points on Weapon Set II dedicated to Curse Magnitude / Exposure / Cooldown Burst while keeping Weapon Set I tuned for Projectile Speed & AoE clear.`;
 
+  const levelLabel = build.level > 0 ? `, Lv.${build.level}` : '';
   return {
-    summary: `Analyzed ${build.characterName} (${build.ascendancy}, Lv.${build.level}) for ${ps.archetype} in ${ps.contentFocus}. Found ${swaps.length} targeted passive swap${swaps.length === 1 ? '' : 's'} and an optimal Distilled Emotion anoint.`,
+    summary: `Analyzed ${build.characterName} (${build.ascendancy}${levelLabel}) for ${ps.archetype} in ${ps.contentFocus}. Found ${swaps.length} targeted passive swap${swaps.length === 1 ? '' : 's'} and an optimal Distilled Emotion anoint.`,
     swaps,
     recommendedAnoint,
     weaponSetTip,
@@ -363,7 +366,7 @@ export function generateBuiltInChatAdvice(
   const ps = build.playstyle;
   const lines: string[] = [];
 
-  lines.push(`### ${build.characterName} (${build.ascendancy} · Lv.${build.level})`);
+  lines.push(`### ${build.characterName} (${build.ascendancy}${build.level > 0 ? ` · Lv.${build.level}` : ''})`);
 
   if (q.includes('res') || q.includes('chaos') || q.includes('surviv') || q.includes('die') || q.includes('tank') || q.includes('boss')) {
     lines.push(

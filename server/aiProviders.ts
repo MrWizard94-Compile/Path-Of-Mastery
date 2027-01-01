@@ -190,7 +190,14 @@ export async function callExternalAiProvider(
     }
 
     if (providerId === 'ollama' && process.env['OLLAMA_BASE_URL']) {
-      const baseUrl = process.env['OLLAMA_BASE_URL'].replace(/\/+$/, '');
+      const parsed = new URL(process.env['OLLAMA_BASE_URL']);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('Invalid OLLAMA_BASE_URL protocol');
+      }
+      if (parsed.hostname === '169.254.169.254' || parsed.hostname === 'metadata.google.internal') {
+        throw new Error('Blocked metadata endpoint');
+      }
+      const baseUrl = parsed.toString().replace(/\/+$/, '');
       const model = process.env['OLLAMA_MODEL'] || 'llama3.3';
       const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
@@ -213,7 +220,14 @@ export async function callExternalAiProvider(
       process.env['CUSTOM_AI_API_KEY'] &&
       process.env['CUSTOM_AI_MODEL']
     ) {
-      const baseUrl = process.env['CUSTOM_AI_BASE_URL'].replace(/\/+$/, '');
+      const parsed = new URL(process.env['CUSTOM_AI_BASE_URL']);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('Invalid CUSTOM_AI_BASE_URL protocol');
+      }
+      if (parsed.hostname === '169.254.169.254' || parsed.hostname === 'metadata.google.internal') {
+        throw new Error('Blocked metadata endpoint');
+      }
+      const baseUrl = parsed.toString().replace(/\/+$/, '');
       const model = process.env['CUSTOM_AI_MODEL'];
       const resp = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
