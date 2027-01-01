@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, RefreshCw, Search } from 'lucide-react';
+import { BookOpen, Search } from 'lucide-react';
 import type { CompendiumClass, CompendiumGem, CompendiumMechanic } from '../types/poe2';
 
 interface VersionedGameDataBundle {
@@ -7,16 +7,19 @@ interface VersionedGameDataBundle {
   bundleVersion: string;
   patchVersion: string;
   leagueName: string;
+  sourceNote?: string;
   checksum: string;
   generatedAt: string;
+  passiveTree?: { patch?: string; nodeCount?: number; sourceCommit?: string } | null;
   gems: CompendiumGem[];
   mechanics: CompendiumMechanic[];
   classes: CompendiumClass[];
 }
 
-interface LeagueMeta {
-  lastCheckedAt: string;
-  liveLeagues: string[];
+interface PinnedMeta {
+  syncedLive: boolean;
+  note?: string;
+  passiveTree?: { patch?: string; nodeCount?: number } | null;
 }
 
 export function CompendiumView() {
@@ -24,12 +27,10 @@ export function CompendiumView() {
   const [search, setSearch] = useState('');
   const [gemTypeFilter, setGemTypeFilter] = useState<'All' | 'Active Skill' | 'Support' | 'Spirit'>('All');
   const [attrFilter, setAttrFilter] = useState<'All' | 'Strength' | 'Dexterity' | 'Intelligence' | 'Hybrid'>('All');
-  const [syncing, setSyncing] = useState(false);
-  const [syncNote, setSyncNote] = useState<string | null>(null);
   const [loadingBundle, setLoadingBundle] = useState(true);
   const [bundleError, setBundleError] = useState<string | null>(null);
   const [bundle, setBundle] = useState<VersionedGameDataBundle | null>(null);
-  const [leagueMeta, setLeagueMeta] = useState<LeagueMeta>({ lastCheckedAt: '', liveLeagues: [] });
+  const [pinned, setPinned] = useState<PinnedMeta | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -54,38 +55,19 @@ export function CompendiumView() {
         if (active) setLoadingBundle(false);
       });
 
-    fetch('/api/game-data/leagues')
+    fetch('/api/game-data/meta')
       .then((r) => r.json())
-      .then((res: { meta?: LeagueMeta }) => {
-        if (active && res.meta) {
-          setLeagueMeta(res.meta);
-        }
+      .then((res: PinnedMeta) => {
+        if (active) setPinned(res);
       })
       .catch(() => {
-        // Live leagues remain unsynced until fetched
+        // The local bundle still renders if the meta route is down.
       });
 
     return () => {
       active = false;
     };
   }, []);
-
-  const handleSyncGameData = async () => {
-    setSyncing(true);
-    setSyncNote(null);
-    try {
-      const resp = await fetch('/api/game-data/sync', { method: 'POST' });
-      const res = (await resp.json()) as { meta?: LeagueMeta; note?: string };
-      if (res.meta) {
-        setLeagueMeta(res.meta);
-      }
-      setSyncNote(res.note || 'Game reference verified.');
-    } catch {
-      setSyncNote('Could not reach live league endpoint; versioned local data bundle remains active.');
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   const gems = bundle?.gems || [];
   const mechanics = bundle?.mechanics || [];
@@ -136,30 +118,23 @@ export function CompendiumView() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#F3EFE6]">Path of Exile 2 Compendium</h1>
-          <p className="mt-1 text-sm text-[#969187]">
-            {bundle ? `${bundle.patchVersion} · Data Bundle v${bundle.bundleVersion}` : 'Loading versioned game data bundle...'} ·{' '}
-            {leagueMeta.liveLeagues.length > 0
-              ? `Active Leagues: ${leagueMeta.liveLeagues.slice(0, 3).join(', ')}`
-              : 'Click Sync Official Patch Info to fetch active leagues'}
+          <p className="mt-1 max-w-2xl text-sm text-[#969187]">
+            {bundle
+              ? `${bundle.patchVersion} · Bundle ${bundle.bundleVersion}`
+              : 'Loading pinned game data...'}
+            {bundle?.passiveTree?.patch
+              ? ` · Passive tree ${bundle.passiveTree.patch} (${bundle.passiveTree.nodeCount ?? '—'} nodes)`
+              : ''}
+            . Live leagues are not fetched.
           </p>
+          {bundle?.sourceNote && (
+            <p className="mt-1 max-w-2xl text-xs text-[#8E897F]">{bundle.sourceNote}</p>
+          )}
+          {pinned?.note && pinned.note !== bundle?.sourceNote && (
+            <p className="mt-1 max-w-2xl text-xs text-[#8E897F]">{pinned.note}</p>
+          )}
         </div>
-
-        <button
-          type="button"
-          onClick={handleSyncGameData}
-          disabled={syncing}
-          className="inline-flex items-center gap-2 rounded-md border border-[#343946] bg-[#14161B] px-3.5 py-2 text-xs font-medium text-[#E6E2D8] transition-colors hover:border-[#C89B54] disabled:opacity-50 whitespace-nowrap shrink-0"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 text-[#C89B54] ${syncing ? 'animate-spin' : ''}`} />
-          {syncing ? 'Checking API...' : 'Sync Official Patch Info'}
-        </button>
       </div>
-
-      {syncNote && (
-        <p role="status" className="text-xs text-[#5CC08C]">
-          {syncNote}
-        </p>
-      )}
 
       {bundleError && (
         <p role="alert" className="text-sm text-[#E05A64]">

@@ -1,6 +1,7 @@
-import type { ItemSlot, PassiveNode, Poe2Build, PoeItem, SkillSetup } from '../types/poe2.ts';
+import type { ItemSlot, PassiveAllocation, PassiveNode, Poe2Build, PoeItem, SkillSetup } from '../types/poe2.ts';
 import { EMBLEM_URLS, emptyStats } from './stats.ts';
 import { extractStatsFromModLines } from './itemParser.ts';
+import { applyPassiveTree, type PassiveTreeFile } from './passiveTree.ts';
 
 function pickEmblem(className: string, ascendancy: string): string {
   const key = `${className} ${ascendancy}`.toLowerCase();
@@ -30,19 +31,50 @@ function parseFiniteNumber(value: unknown, fallback = 0): number {
   return Number.isFinite(num) ? num : fallback;
 }
 
+function readIdList(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry) => Number(entry))
+    .filter((entry) => Number.isInteger(entry) && entry >= 0)
+    .slice(0, 2500);
+}
+
+export function readPassiveAllocation(value: unknown): PassiveAllocation | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const specs = (raw.specialisations && typeof raw.specialisations === 'object'
+    ? raw.specialisations
+    : {}) as Record<string, unknown>;
+  const hashes = readIdList(raw.hashes);
+  const set1 = readIdList(specs.set1);
+  const set2 = readIdList(specs.set2);
+  const set3 = readIdList(specs.set3);
+  if (hashes.length + set1.length + set2.length + set3.length === 0) return null;
+  return {
+    hashes,
+    specialisations: { set1, set2, set3 },
+    questStats: Array.isArray(raw.questStats)
+      ? raw.questStats.slice(0, 40).map((entry) => String(entry).slice(0, 160))
+      : Array.isArray(raw.quest_stats)
+        ? raw.quest_stats.slice(0, 40).map((entry) => String(entry).slice(0, 160))
+        : [],
+    unresolvedHashes: readIdList(raw.unresolvedHashes),
+  };
+}
+
 /**
- * Parses Path of Exile 2's native BuildPlanner JSON format (Documents/My Games/Path of Exile 2/BuildPlanner/*.json)
- * or Path Of Mastery exported build JSON. Explicitly rejects Path of Building (PoB) XML/Base64 strings
- * and never substitutes fabricated character stats when fields are omitted.
+ * Parses a Path of Mastery build JSON object.
+ * This is not a Grinding Gear Games BuildPlanner export. Path of Building codes are rejected.
+ * Omitted stats stay empty. They are not filled in.
  */
-export function parseBuildPlannerJson(rawJson: string): Poe2Build {
+export function parseMasteryBuildJson(rawJson: string, tree: PassiveTreeFile | null = null): Poe2Build {
   const trimmed = rawJson.trim();
   if (!trimmed) {
-    throw new Error('Paste a Path of Exile 2 BuildPlanner JSON payload before importing.');
+    throw new Error('Paste a Path of Mastery JSON build before importing.');
   }
   if (/^eJx|^<PathOfBuilding/i.test(trimmed)) {
     throw new Error(
-      'Path of Building (PoB) codes are not used here. Please import via Official PoE 2 API Sync or native PoE 2 BuildPlanner JSON.',
+      'Path of Building codes are not imported. Use official account sync or a Path of Mastery JSON build.',
     );
   }
 
@@ -50,7 +82,7 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   try {
     parsed = JSON.parse(trimmed) as Record<string, unknown>;
   } catch {
-    throw new Error('Invalid JSON syntax. Paste valid Path of Exile 2 BuildPlanner JSON.');
+    throw new Error('Invalid JSON syntax. Paste a Path of Mastery JSON build.');
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -98,7 +130,7 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
     'Belt',
   ]);
   const VALID_NODE_KINDS = new Set<PassiveNode['kind']>(['Start', 'Small', 'Notable', 'Keystone', 'Ascendancy', 'Jewel']);
-  const VALID_NODE_SETS = new Set<PassiveNode['weaponSet']>(['Shared', 'Set I', 'Set II']);
+  const VALID_NODE_SETS = new Set<PassiveNode['weaponSet']>(['Shared', 'Set I', 'Set II', 'Set III']);
   const VALID_NODE_CATS = new Set<PassiveNode['category']>(['Offense', 'Defense', 'Crit', 'Utility', 'Spirit', 'Ailment']);
 
   const VALID_ARCHETYPES = new Set<Poe2Build['playstyle']['archetype']>([
@@ -214,7 +246,7 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   const anointName = String(parsed.anointName || '').trim() || extractAnointFromItems(items);
   const existingPlaystyle = parsed.playstyle as Partial<Poe2Build['playstyle']> | undefined;
 
-  return {
+  const build: Poe2Build = {
     id: `build-import-${Date.now()}`,
     characterName,
     accountName,
@@ -222,7 +254,7 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
     className,
     ascendancy,
     level,
-    source: 'BuildPlanner JSON',
+    source: 'Path of Mastery JSON',
     lastSyncedAt: new Date().toISOString(),
     emblemUrl: pickEmblem(className, ascendancy),
     baseAttributes: {
@@ -235,6 +267,7 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
     items,
     skills,
     passiveNodes,
+    passiveAllocation: readPassiveAllocation(parsed.passives ?? parsed.passiveAllocation),
     playstyle: {
       archetype:
         existingPlaystyle?.archetype && VALID_ARCHETYPES.has(existingPlaystyle.archetype)
@@ -254,7 +287,11 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
       notes: typeof existingPlaystyle?.notes === 'string' ? existingPlaystyle.notes.slice(0, 1000) : '',
     },
   };
+  return applyPassiveTree(build, tree);
 }
+
+/** Older name. Same parser. */
+export const parseBuildPlannerJson = parseMasteryBuildJson;
 
 function parseGemPropertyNumber(gem: Record<string, unknown>, propName: string): number {
   const properties = Array.isArray(gem.properties) ? (gem.properties as Record<string, unknown>[]) : [];
@@ -275,7 +312,11 @@ function parseGemPropertyNumber(gem: Record<string, unknown>, propName: string):
  * Normalizes a live GGG Official Path of Exile 2 API character payload (`GET /character/poe2/<name>`)
  * into Path Of Mastery's internal Poe2Build structure using only values reported by the API.
  */
-export function normalizeGggCharacter(payload: Record<string, unknown>, accountName = ''): Poe2Build {
+export function normalizeGggCharacter(
+  payload: Record<string, unknown>,
+  accountName = '',
+  tree: PassiveTreeFile | null = null,
+): Poe2Build {
   const char = (payload.character && typeof payload.character === 'object'
     ? payload.character
     : payload) as Record<string, unknown>;
@@ -395,7 +436,7 @@ export function normalizeGggCharacter(payload: Record<string, unknown>, accountN
     });
   });
 
-  return {
+  return applyPassiveTree({
     id: `ggg-${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Date.now()}`,
     characterName: name,
     accountName,
@@ -412,6 +453,7 @@ export function normalizeGggCharacter(payload: Record<string, unknown>, accountN
     items,
     skills,
     passiveNodes: [],
+    passiveAllocation: readPassiveAllocation(char.passives),
     playstyle: {
       archetype: 'One-Button Mapper',
       contentFocus: 'Waystone T15+ Mapping',
@@ -421,5 +463,5 @@ export function normalizeGggCharacter(payload: Record<string, unknown>, accountN
       comboTolerance: 50,
       notes: '',
     },
-  };
+  }, tree);
 }

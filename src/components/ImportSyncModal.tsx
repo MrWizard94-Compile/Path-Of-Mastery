@@ -128,7 +128,7 @@ export function ImportSyncModal({
     setApiError(null);
     if (authStatus && !authStatus.oauthConfigured) {
       setApiError(
-        'POE_CLIENT_ID & POE_CLIENT_SECRET are not configured in server environment variables yet. Add them in your server secrets or switch to BuildPlanner JSON import.',
+        'POE_CLIENT_ID and POE_CLIENT_SECRET are not configured. Add them, or import a Path of Mastery JSON build.',
       );
       return;
     }
@@ -188,7 +188,7 @@ export function ImportSyncModal({
   const handleImportJson = async () => {
     setJsonError(null);
     if (!jsonInput.trim()) {
-      setJsonError('Paste a native Path of Exile 2 BuildPlanner JSON payload before importing.');
+      setJsonError('Paste a Path of Mastery JSON build before importing.');
       return;
     }
     setImportingJson(true);
@@ -263,7 +263,7 @@ export function ImportSyncModal({
               Import & Sync Path of Exile 2 Build
             </h2>
             <p className="text-xs text-[#969187]">
-              Official PoE 2 API OAuth 2.1 sync or native BuildPlanner JSON — zero Path of Building dependency
+              Official character sync, or a Path of Mastery JSON file. Not a Grinding Gear Games planner export.
             </p>
           </div>
           <button
@@ -299,7 +299,7 @@ export function ImportSyncModal({
                   : 'border-transparent text-[#8E897F] hover:text-[#E6E2D8]'
               }`}
             >
-              Native BuildPlanner JSON
+              Path of Mastery JSON
             </button>
           </div>
         </div>
@@ -403,9 +403,9 @@ export function ImportSyncModal({
                     onClick={() => setTab('json')}
                     className="font-medium text-[#DFB46B] underline underline-offset-2"
                   >
-                    Switch to BuildPlanner JSON import
+                    Switch to JSON import
                   </button>{' '}
-                  to load directly from your local Path of Exile 2 folder.
+                  to load a build that already uses this app's JSON shape, including <span className="font-mono text-[#CFCBC1]">passives.hashes</span> when you have them.
                 </p>
               )}
             </div>
@@ -413,7 +413,7 @@ export function ImportSyncModal({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="buildplanner-json-input" className="text-xs font-medium text-[#B8B2A6]">
-                  Paste or upload PoE 2 BuildPlanner JSON (<span className="font-mono text-[#8E897F]">Documents/My Games/Path of Exile 2/BuildPlanner/</span>)
+                  Paste or upload a Path of Mastery JSON build. This is not an official planner format.
                 </label>
                 <div>
                   <input
@@ -442,7 +442,7 @@ export function ImportSyncModal({
                 rows={10}
                 value={jsonInput}
                 onChange={(e) => setJsonInput(e.target.value)}
-                placeholder="Paste your Path of Exile 2 BuildPlanner or Path Of Mastery JSON payload here..."
+                placeholder="Paste a Path of Mastery JSON build here..."
                 className="w-full rounded-md border border-[#2D323E] bg-[#0D0E11] p-3 font-mono text-xs text-[#E6E2D8] placeholder-[#6B6E7A] focus:border-[#C89B54] focus:outline-none"
               />
 

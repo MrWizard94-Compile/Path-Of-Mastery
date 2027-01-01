@@ -42,7 +42,7 @@ function executePureFallback(payload: WorkerPayload): unknown {
       const metrics = computeBuildMetrics(payload.build);
       const evaluation = evaluateItemUpgrade(payload.build, metrics, parsed, payload.targetSlot);
       const article = evaluation.verdict === 'Upgrade' ? 'an' : 'a';
-      const aiNarrative = `Based on your **${payload.build.playstyle.archetype}** setup (${payload.build.playstyle.contentFocus}), **${evaluation.candidate.name}** is ${article} **${evaluation.verdict}** over ${evaluation.current?.name || 'an empty slot'}. ${evaluation.highlights[0]} ${evaluation.warnings[0] ? `Watch out: ${evaluation.warnings[0]}` : ''} Recommended socket: ${evaluation.runeRecommendation}`;
+      const aiNarrative = `**${evaluation.candidate.name}** is ${article} **${evaluation.verdict}** against ${evaluation.current?.name || 'an empty slot'} on parsed item stats. Skill DPS is not calculated. ${evaluation.highlights[0] || ''} ${evaluation.warnings[0] ? `Watch out: ${evaluation.warnings[0]}` : ''} ${evaluation.runeRecommendation}`;
       return {
         ...evaluation,
         aiNarrative,

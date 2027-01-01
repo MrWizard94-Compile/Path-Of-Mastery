@@ -5,7 +5,7 @@ interface PassiveTreeCanvasProps {
   characterName: string;
   nodes: PassiveNode[];
   selectedNodeId: string;
-  weaponSetFilter: 'All' | 'Shared' | 'Set I' | 'Set II';
+  weaponSetFilter: 'All' | 'Shared' | 'Set I' | 'Set II' | 'Set III';
   refundIds: Set<string>;
   allocateIds: Set<string>;
   zoom: number;
@@ -245,7 +245,8 @@ export function PassiveTreeCanvas({
 
       let fill = node.allocated ? '#262015' : '#151820';
       let stroke = node.allocated ? '#C89B54' : '#3E4352';
-      if (node.weaponSet === 'Set II' && node.allocated) stroke = '#4B8FD6';
+      if (node.weaponSet === 'Set III' && node.allocated) stroke = '#C084FC';
+      else if (node.weaponSet === 'Set II' && node.allocated) stroke = '#4B8FD6';
       if (isRefund) {
         fill = '#2D1518';
         stroke = '#E05A64';
@@ -406,7 +407,7 @@ export function PassiveTreeCanvas({
         data-node-count={nodes.length}
         data-selected-node={selectedNodeId}
         data-hovered-node={hoveredNodeId || ''}
-        aria-label={`Interactive Canvas passive skill tree for ${characterName}. Drag to pan, scroll to zoom, hover nodes to preview DPS and EHP deltas.`}
+        aria-label={`Passive skill tree for ${characterName}. Drag to pan, scroll to zoom, hover nodes to preview life and Energy Shield. Skill DPS is not calculated.`}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -448,32 +449,36 @@ export function PassiveTreeCanvas({
               <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums">
                 <span
                   className={
-                    activePreview.dpsDeltaPct > 0
+                    activePreview.lifeDelta > 0
                       ? 'text-[#5CC08C]'
-                      : activePreview.dpsDeltaPct < 0
+                      : activePreview.lifeDelta < 0
                         ? 'text-[#E05A64]'
                         : 'text-[#969187]'
                   }
                 >
-                  {formatSigned(activePreview.dpsDeltaPct, '%')} DPS
+                  {formatSigned(activePreview.lifeDelta)} Life
                 </span>
                 <span
                   className={
-                    activePreview.ehpDelta > 0
+                    activePreview.esDelta > 0
                       ? 'text-[#5CC08C]'
-                      : activePreview.ehpDelta < 0
+                      : activePreview.esDelta < 0
                         ? 'text-[#E05A64]'
                         : 'text-[#969187]'
                   }
                 >
-                  {formatSigned(activePreview.ehpDelta)} EHP
+                  {formatSigned(activePreview.esDelta)} ES
                 </span>
                 {activePreview.spiritDelta !== 0 && (
                   <span className="text-[#DFB46B]">
                     {formatSigned(activePreview.spiritDelta)} Spirit
                   </span>
                 )}
+                {activePreview.fireResDelta !== 0 && (
+                  <span className="text-[#E6E2D8]">{formatSigned(activePreview.fireResDelta, '%')} Fire</span>
+                )}
               </div>
+              <p className="mt-1 text-[10px] text-[#8E897F]">Skill DPS and effective HP are not calculated.</p>
             </div>
           )}
         </div>

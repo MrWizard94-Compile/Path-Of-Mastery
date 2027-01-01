@@ -30,7 +30,7 @@ export function PassiveTreeView({
   onUpdatePassives,
 }: PassiveTreeViewProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string>(build.passiveNodes[0]?.id || '');
-  const [weaponSetFilter, setWeaponSetFilter] = useState<'All' | 'Shared' | 'Set I' | 'Set II'>('All');
+  const [weaponSetFilter, setWeaponSetFilter] = useState<'All' | 'Shared' | 'Set I' | 'Set II' | 'Set III'>('All');
   const [zoom, setZoom] = useState(1);
   const [resetSignal, setResetSignal] = useState(0);
   const [optimizing, setOptimizing] = useState(false);
@@ -89,6 +89,7 @@ export function PassiveTreeView({
         try {
           const resp = await fetch('/api/ai/narrate-tree', {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               build,
@@ -115,7 +116,7 @@ export function PassiveTreeView({
       setPlan(finalPlan);
       setAppliedSwaps({});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Optimization failed.');
+      setError(err instanceof Error ? err.message : 'Allocation audit failed.');
     } finally {
       setOptimizing(false);
     }
@@ -140,7 +141,7 @@ export function PassiveTreeView({
   };
 
   const handleApplyAnoint = async () => {
-    if (!plan) return;
+    if (!plan?.recommendedAnoint) return;
     await onUpdatePassives(build.passiveNodes, plan.recommendedAnoint.notable);
   };
 
@@ -148,16 +149,19 @@ export function PassiveTreeView({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-xl">
-          <h1 className="font-display text-2xl font-bold text-[#F3EFE6]">Passive Skill Tree & Optimizer</h1>
+          <h1 className="font-display text-2xl font-bold text-[#F3EFE6]">Passive Skill Tree</h1>
           <p className="mt-1 text-sm text-[#969187]">
-            Hardware-friendly HTML5 Canvas viewport for <span className="text-[#DFB46B]">{build.characterName}</span> ·
-            Hover any node for off-thread Web Worker DPS & EHP previews.
+            Pinned 1.0.1 tree for <span className="text-[#DFB46B]">{build.characterName}</span>.
+            Hover a resolved node for life, Energy Shield, Spirit, and resistance changes. Skill DPS is not calculated.
+            {metrics.unresolvedPassives > 0
+              ? ` ${metrics.unresolvedPassives} hashes are not in this tree.`
+              : ''}
           </p>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2.5 lg:flex-nowrap">
           <select
-            aria-label="Tree Optimization AI Provider"
+            aria-label="Allocation audit narrator"
             value={selectedProvider}
             onChange={(e) => onSelectProvider(e.target.value as AiProviderInfo['id'])}
             className="rounded-md border border-[#2D323E] bg-[#14161B] px-3 py-2 text-xs text-[#E6E2D8] focus:border-[#C89B54] focus:outline-none"
@@ -176,7 +180,7 @@ export function PassiveTreeView({
             className="inline-flex items-center gap-2 rounded-md bg-[#C89B54] px-4 py-2 text-sm font-semibold text-[#0D0E11] transition-colors hover:bg-[#DFB46B] disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {optimizing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {optimizing ? 'Optimizing...' : 'Optimize for Playstyle'}
+            {optimizing ? 'Auditing...' : 'Audit allocation'}
           </button>
         </div>
       </div>
@@ -192,7 +196,7 @@ export function PassiveTreeView({
         <section className="rounded-lg border border-[#272B35] bg-[#14161B] xl:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#272B35] px-4 py-3">
             <div className="flex items-center gap-1 rounded-md bg-[#0D0E11] p-1">
-              {(['All', 'Shared', 'Set I', 'Set II'] as const).map((tab) => (
+              {(['All', 'Shared', 'Set I', 'Set II', 'Set III'] as const).map((tab) => (
                 <button
                   key={tab}
                   type="button"
@@ -249,11 +253,15 @@ export function PassiveTreeView({
             >
               <Compass className="h-9 w-9 text-[#525663]" aria-hidden="true" />
               <h2 className="mt-3 font-display text-lg font-semibold text-[#E6E2D8]">
-                No Passive Tree Nodes Imported
+                Tree data not loaded
               </h2>
               <p className="mt-1.5 max-w-md text-sm text-[#969187]">
-                This build import did not include passive node coordinates or definitions. Include a{' '}
-                <span className="font-mono text-[#CFCBC1]">passiveNodes</span> array in your BuildPlanner JSON to inspect, pan/zoom on Canvas, and preview node deltas in the Web Worker.
+                This build has no resolved passive nodes
+                {build.passiveAllocation && build.passiveAllocation.unresolvedHashes.length > 0
+                  ? ` (${build.passiveAllocation.unresolvedHashes.length} hashes are not in the pinned 1.0.1 tree)`
+                  : ''}
+                . Sync a character or import JSON with <span className="font-mono text-[#CFCBC1]">passives.hashes</span>.
+                An empty canvas is not an optimizable tree.
               </p>
             </div>
           ) : (
@@ -302,18 +310,19 @@ export function PassiveTreeView({
         {/* Optimization Recommendations Panel */}
         <section className="rounded-lg border border-[#272B35] bg-[#14161B] p-5 xl:col-span-5">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-semibold text-[#F3EFE6]">Playstyle Tree Plan</h2>
+            <h2 className="font-display text-lg font-semibold text-[#F3EFE6]">Allocation audit</h2>
             <Compass className="h-4 w-4 text-[#C89B54]" aria-hidden="true" />
           </div>
 
           {!plan ? (
             <div className="mt-8 space-y-4 text-sm text-[#969187]">
               <p>
-                Run <strong className="text-[#E6E2D8]">Optimize for Playstyle</strong> to audit dead nodes (such as Critical Strike passives paired with Controlled Destruction), balance Dual Weapon Set I/II points, and pick an endgame Distilled Emotion Amulet Anoint — computed client-side in a Web Worker.
+                Run <strong className="text-[#E6E2D8]">Audit allocation</strong> to count resolved points on the pinned tree.
+                This does not invent refunds, new nodes, or an anoint recipe.
               </p>
               <div className="border-t border-[#232730] pt-4 text-xs text-[#A8A297]">
-                <p>Current Anoint: <strong className="text-[#DFB46B]">{build.anointName || 'None'}</strong></p>
-                <p className="mt-1">Legend: Brass = Allocated · Blue = Weapon Set II · Crimson = Suggested Refund · Emerald = Suggested Allocate</p>
+                <p>Saved anoint: <strong className="text-[#DFB46B]">{build.anointName || 'None'}</strong>. A new anoint is not recommended.</p>
+                <p className="mt-1">Legend: Brass = Allocated · Blue = Set II · Violet = Set III</p>
               </div>
             </div>
           ) : (
@@ -324,7 +333,10 @@ export function PassiveTreeView({
               </div>
 
               <div className="space-y-3 border-t border-[#232730] pt-4">
-                <h3 className="text-xs font-semibold text-[#DFB46B]">Recommended Point Swaps</h3>
+                <h3 className="text-xs font-semibold text-[#DFB46B]">Point swaps</h3>
+                {plan.swaps.length === 0 && (
+                  <p className="text-xs text-[#A8A297]">No swaps. This audit does not invent a respec.</p>
+                )}
                 {plan.swaps.map((swap) => {
                   const key = `${swap.refundNodeId}->${swap.allocateNodeId}`;
                   const applied = Boolean(appliedSwaps[key]);
@@ -363,10 +375,10 @@ export function PassiveTreeView({
                 })}
               </div>
 
-              {/* Amulet Anoint Recommendation */}
+              {plan.recommendedAnoint && (
               <div className="border-t border-[#232730] pt-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold text-[#DFB46B]">Recommended Amulet Anoint</h3>
+                  <h3 className="text-xs font-semibold text-[#DFB46B]">Saved anoint note</h3>
                   <button
                     type="button"
                     onClick={handleApplyAnoint}
@@ -379,9 +391,10 @@ export function PassiveTreeView({
                 <p className="mt-0.5 text-xs text-[#9CB7DF]">{plan.recommendedAnoint.distilledEmotions}</p>
                 <p className="mt-1 text-xs text-[#A8A297]">{plan.recommendedAnoint.reason}</p>
               </div>
+              )}
 
               <div className="border-t border-[#232730] pt-4">
-                <h3 className="text-xs font-semibold text-[#A8A297]">Dual Weapon Set Strategy</h3>
+                <h3 className="text-xs font-semibold text-[#A8A297]">Weapon-set points</h3>
                 <p className="mt-1 text-xs leading-relaxed text-[#CFCBC1]">{plan.weaponSetTip}</p>
               </div>
             </div>

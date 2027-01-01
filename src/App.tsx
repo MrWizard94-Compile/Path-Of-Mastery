@@ -33,6 +33,18 @@ import { ImportSyncModal } from './components/ImportSyncModal';
 
 type WorkspaceTab = 'overview' | 'upgrades' | 'tree' | 'advisor' | 'compendium';
 
+const STORAGE_KEY = 'path-of-mastery.builds.v1';
+
+function loadLocalBuilds(): Poe2Build[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 const NAV_ITEMS: { id: WorkspaceTab; label: string; icon: typeof Shield }[] = [
   { id: 'overview', label: 'Build Overview', icon: Shield },
   { id: 'upgrades', label: 'Item Upgrades', icon: Scale },
@@ -53,7 +65,6 @@ export default function App() {
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<BuildMetrics | null>(null);
   const metricsSeqRef = useRef(0);
-  const clientOnlyIdsRef = useRef<Set<string>>(new Set());
 
   const [providers, setProviders] = useState<AiProviderInfo[]>([
     {
@@ -76,7 +87,6 @@ export default function App() {
       if (shareToken) {
         try {
           sharedBuild = await decodeBuildFromShareParam(shareToken);
-          clientOnlyIdsRef.current.add(sharedBuild.id);
           const cleanUrl = `${window.location.pathname}${window.location.hash}`;
           window.history.replaceState({}, '', cleanUrl);
           if (active) {
@@ -89,30 +99,21 @@ export default function App() {
         }
       }
 
-      try {
-        const resp = await fetch('/api/builds');
-        const data = (await resp.json()) as { builds?: Poe2Build[] };
-        const serverList = Array.isArray(data.builds) ? data.builds : [];
-        const merged = sharedBuild
-          ? [sharedBuild, ...serverList.filter((b) => b.id !== sharedBuild!.id)]
-          : serverList;
-        if (active) {
-          setBuilds(merged);
-          setActiveBuildId(sharedBuild ? sharedBuild.id : merged[0]?.id || '');
-        }
-      } catch {
-        if (active) {
-          setBuilds(sharedBuild ? [sharedBuild] : []);
-          setActiveBuildId(sharedBuild ? sharedBuild.id : '');
-        }
-      } finally {
-        if (active) setLoadingBuilds(false);
+      const serverList = loadLocalBuilds();
+      const incoming = sharedBuild;
+      const merged = incoming
+        ? [incoming, ...serverList.filter((b) => b.id !== incoming.id)]
+        : serverList;
+      if (active) {
+        setBuilds(merged);
+        setActiveBuildId(sharedBuild ? sharedBuild.id : merged[0]?.id || '');
       }
+      if (active) setLoadingBuilds(false);
     }
 
     bootstrap();
 
-    fetch('/api/ai/providers')
+    fetch('/api/ai/providers', { credentials: 'include' })
       .then((r) => r.json())
       .then((data: { providers?: AiProviderInfo[] }) => {
         if (active && data.providers && data.providers.length > 0) {
@@ -129,6 +130,12 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!loadingBuilds) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(builds));
+    }
+  }, [builds, loadingBuilds]);
 
   const activeBuild = useMemo(
     () => builds.find((b) => b.id === activeBuildId) || builds[0] || null,
@@ -166,22 +173,6 @@ export default function App() {
 
   const persistBuildUpdate = async (buildId: string, patch: Partial<Poe2Build>) => {
     setBuilds((prev) => prev.map((b) => (b.id === buildId ? { ...b, ...patch } : b)));
-    if (clientOnlyIdsRef.current.has(buildId)) return;
-    try {
-      const res = await fetch(`/api/builds/${encodeURIComponent(buildId)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { build?: Poe2Build };
-        if (data.build) {
-          setBuilds((prev) => prev.map((b) => (b.id === buildId ? data.build! : b)));
-        }
-      }
-    } catch {
-      // Optimistic client update retained
-    }
   };
 
   const handleSavePlaystyle = async (playstyle: PlaystyleProfile) => {
@@ -222,15 +213,6 @@ export default function App() {
     setBuilds(next);
     if (activeBuildId === buildId) {
       setActiveBuildId(next[0]?.id || '');
-    }
-    if (clientOnlyIdsRef.current.has(buildId)) {
-      clientOnlyIdsRef.current.delete(buildId);
-      return;
-    }
-    try {
-      await fetch(`/api/builds/${encodeURIComponent(buildId)}`, { method: 'DELETE' });
-    } catch {
-      // ignore transient network errors
     }
   };
 
@@ -296,7 +278,7 @@ export default function App() {
           <p className="px-2 py-2 text-xs leading-relaxed text-[#7D7970]">
             {loadingBuilds
               ? 'Loading roster...'
-              : 'No characters loaded yet. Connect your PoE 2 account or import a BuildPlanner JSON file.'}
+              : 'No characters yet. Connect a Path of Exile account or import a Path of Mastery JSON build. Characters stay in this browser.'}
           </p>
         ) : (
           <ul className="space-y-1.5" aria-label="Character roster">
@@ -372,9 +354,7 @@ export default function App() {
             No Path of Exile 2 Build Loaded
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-[#A8A297]">
-            Sync a live character directly from Grinding Gear Games’ official Path of Exile 2 API or import a native{' '}
-            <span className="font-mono text-[#CFCBC1]">BuildPlanner</span> JSON file to inspect stats, compare{' '}
-            <span className="font-mono text-[#CFCBC1]">Ctrl+C</span> item upgrades, explore your Canvas passive tree with off-thread Web Worker previews, and chat with your AI subscription.
+            Sync a character from the official Path of Exile API, or import a Path of Mastery JSON build. Gear stays in this browser. Skill DPS is not calculated.
           </p>
         </div>
 
@@ -393,7 +373,7 @@ export default function App() {
             className="inline-flex items-center gap-2 rounded-md border border-[#343946] bg-[#1B1E25] px-4 py-2.5 text-sm font-medium text-[#E6E2D8] transition-colors hover:border-[#C89B54] hover:text-[#F5E6C8] whitespace-nowrap shrink-0"
           >
             <Upload className="h-4 w-4 text-[#C89B54]" />
-            Import BuildPlanner JSON
+            Import JSON build
           </button>
           <button
             type="button"

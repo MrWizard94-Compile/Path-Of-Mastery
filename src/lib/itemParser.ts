@@ -3,7 +3,6 @@ import type {
   ItemRarity,
   ItemSlot,
   ItemStats,
-  PlaystyleProfile,
   Poe2Build,
   PoeItem,
   UpgradeDelta,
@@ -134,9 +133,6 @@ export function extractStatsFromModLines(lines: string[], extra: Partial<ItemSta
     if (/increased Spell Damage/i.test(line)) stats.spellDamagePct += parseNumber(line.match(/(\d+)%\s+increased Spell Damage/i));
     if (/increased (Lightning|Fire|Cold|Elemental) Damage/i.test(line) || /Damage with Bow Skills/i.test(line)) {
       stats.elementalDamagePct += parseNumber(line.match(/(\d+)%\s+increased/i));
-    }
-    if (/Gain (\d+)% of Damage as Extra (Lightning|Fire|Cold|Chaos) Damage/i.test(line)) {
-      stats.elementalDamagePct += parseNumber(line.match(/Gain (\d+)% of Damage as Extra/i)) * 2.2;
     }
     if (/to Level of all .*Skills/i.test(line)) {
       stats.gemLevels += parseNumber(line.match(/\+(\d+)\s+to Level of all/i));
@@ -308,8 +304,7 @@ export function parsePoe2ClipboardItem(rawText: string, slotOverride?: ItemSlot)
 }
 
 /**
- * Evaluates a candidate item against the currently equipped slot on a PoE 2 build,
- * accounting for class scaling (Spell/Archmage vs Melee Phys vs Bow Ele) and PlaystyleProfile weights.
+ * Compares parsed flats and weapon-panel damage. It does not project skill DPS or effective HP.
  */
 export function evaluateItemUpgrade(
   build: Poe2Build,
@@ -322,9 +317,6 @@ export function evaluateItemUpgrade(
   const cur: ItemStats = current ? current.stats : emptyStats();
   const cand = candidate.stats;
 
-  const isSpellCaster = ['Sorceress', 'Witch', 'Druid'].includes(build.className);
-  const isMeleePhys = ['Warrior', 'Duelist'].includes(build.className);
-
   const dLife = cand.life - cur.life;
   const dEs = cand.energyShield - cur.energyShield;
   const dMana = cand.mana - cur.mana;
@@ -336,119 +328,77 @@ export function evaluateItemUpgrade(
   const dLightning = cand.lightningRes - cur.lightningRes;
   const dChaos = cand.chaosRes - cur.chaosRes;
   const dGemLevels = cand.gemLevels - cur.gemLevels;
+  const dSpell = cand.spellDamagePct - cur.spellDamagePct;
   const dSpeed = cand.castOrAttackSpeedPct - cur.castOrAttackSpeedPct;
-  const dMoveSpeed = cand.movementSpeedPct - cur.movementSpeedPct;
-
-  // Estimate percentage DPS shift based on build archetype
-  let estimatedDpsPct = 0;
-  if (isSpellCaster) {
-    estimatedDpsPct += dGemLevels * 11.5;
-    estimatedDpsPct += (cand.spellDamagePct - cur.spellDamagePct) * 0.24;
-    estimatedDpsPct += (cand.elementalDamagePct - cur.elementalDamagePct) * 0.22;
-    estimatedDpsPct += dSpeed * 0.72;
-    // Archmage Mana scaling
-    const hasArchmage = build.skills.some((s) => s.gemName.toLowerCase().includes('archmage'));
-    if (hasArchmage) {
-      estimatedDpsPct += (dMana / Math.max(1200, metrics.mana)) * 75;
-    }
-    estimatedDpsPct += (cand.intelligence - cur.intelligence) * 0.18;
-  } else if (isMeleePhys) {
-    estimatedDpsPct += dGemLevels * 10.5;
-    if (cur.physicalDps > 0 || cand.physicalDps > 0) {
-      const basePhys = Math.max(250, cur.physicalDps);
-      estimatedDpsPct += ((cand.physicalDps - cur.physicalDps) / basePhys) * 65;
-    }
-    estimatedDpsPct += dSpeed * 0.65;
-    estimatedDpsPct += (cand.strength - cur.strength) * 0.12;
-  } else {
-    // Bow / Quarterstaff / Spear / Crossbow elemental attack scaling
-    estimatedDpsPct += dGemLevels * 9.5;
-    const baseAtkDps = Math.max(200, cur.physicalDps + cur.elementalDps);
-    estimatedDpsPct += (((cand.physicalDps + cand.elementalDps) - (cur.physicalDps + cur.elementalDps)) / baseAtkDps) * 58;
-    estimatedDpsPct += (cand.elementalDamagePct - cur.elementalDamagePct) * 0.24;
-    estimatedDpsPct += dSpeed * 0.85;
-    estimatedDpsPct += (cand.critChancePct - cur.critChancePct) * 4.2;
-  }
-
-  estimatedDpsPct = Math.round(estimatedDpsPct * 10) / 10;
-
-  // Estimate EHP delta
-  const hasMoM = build.passiveNodes.some((n) => n.allocated && n.name.toLowerCase().includes('mind over matter'));
-  const ehpDelta = Math.round(
-    dLife * 1.45 +
-      dEs * 1.35 +
-      (hasMoM ? dMana * 1.15 : 0) +
-      dArmour * 0.18 +
-      dEvasion * 0.22 +
-      dChaos * 18,
-  );
-
-  // Compute Playstyle-Weighted Score Delta
-  const ps: PlaystyleProfile = build.playstyle;
-  const offenseMultiplier = 1.4 - (ps.defenseWeight / 100) * 0.65;
-  const defenseMultiplier = 0.75 + (ps.defenseWeight / 100) * 0.85;
-  const speedBonus = ps.contentFocus === 'Waystone T15+ Mapping' || ps.contentFocus === 'Trial of the Sekhemas'
-    ? dMoveSpeed * 0.85
-    : dMoveSpeed * 0.35;
-
-  let resPenaltyOrBonus = 0;
-  const checkResImpact = (currentRes: number, deltaRes: number, cap = 75) => {
-    const after = currentRes + deltaRes;
-    if (currentRes < cap && deltaRes > 0) return Math.min(cap - currentRes, deltaRes) * 0.35;
-    if (after < cap && deltaRes < 0) return -(cap - after) * 0.55;
-    return deltaRes * 0.05;
-  };
-
-  resPenaltyOrBonus += checkResImpact(metrics.resistances.fire, dFire);
-  resPenaltyOrBonus += checkResImpact(metrics.resistances.cold, dCold);
-  resPenaltyOrBonus += checkResImpact(metrics.resistances.lightning, dLightning);
-  resPenaltyOrBonus += checkResImpact(metrics.resistances.chaos, dChaos, 60) * 1.1;
-
-  const spiritImpact =
-    metrics.spiritAvailable + dSpirit < 0
-      ? -18
-      : dSpirit > 0
-        ? dSpirit * 0.28
-        : dSpirit * 0.15;
-
-  const playstyleScoreDelta = Math.round(
-    (estimatedDpsPct * offenseMultiplier +
-      (ehpDelta / 120) * defenseMultiplier +
-      speedBonus +
-      resPenaltyOrBonus +
-      spiritImpact) *
-      10,
-  ) / 10;
-
-  let verdict: UpgradeEvaluation['verdict'] = 'Sidegrade';
-  if (playstyleScoreDelta >= 6) verdict = 'Upgrade';
-  else if (playstyleScoreDelta <= -5) verdict = 'Downgrade';
+  const dStr = cand.strength - cur.strength;
+  const dDex = cand.dexterity - cur.dexterity;
+  const dInt = cand.intelligence - cur.intelligence;
+  const candPanel = cand.physicalDps + cand.elementalDps;
+  const curPanel = cur.physicalDps + cur.elementalDps;
+  const weaponPanelDpsDelta =
+    candPanel > 0 || curPanel > 0 ? Math.round((candPanel - curPanel) * 10) / 10 : null;
 
   const highlights: string[] = [];
   const warnings: string[] = [];
+  const signs: number[] = [];
+  const consider = (delta: number) => {
+    if (delta > 0) signs.push(1);
+    else if (delta < 0) signs.push(-1);
+  };
+  consider(dLife);
+  consider(dEs);
+  consider(dMana);
+  consider(dArmour);
+  consider(dEvasion);
+  consider(dSpirit);
+  consider(dFire);
+  consider(dCold);
+  consider(dLightning);
+  consider(dChaos);
+  consider(dGemLevels);
+  consider(dSpell);
+  consider(dSpeed);
+  consider(dStr);
+  consider(dDex);
+  consider(dInt);
+  if (weaponPanelDpsDelta != null) consider(weaponPanelDpsDelta);
 
-  if (estimatedDpsPct >= 4) highlights.push(`+${estimatedDpsPct}% projected primary skill DPS (${dGemLevels > 0 ? `+${dGemLevels} gem levels` : 'strong affix scaling'}).`);
-  if (estimatedDpsPct <= -4) warnings.push(`${estimatedDpsPct}% DPS loss compared to ${current?.name || 'current slot'}.`);
-  if (dSpirit >= 10) highlights.push(`+${dSpirit} Spirit opens room for an extra Persistent Buff or support aura.`);
-  if (metrics.spiritAvailable + dSpirit < 0) warnings.push(`Equipping this drops Spirit below your active reservations by ${Math.abs(metrics.spiritAvailable + dSpirit)} Spirit.`);
-  if (ehpDelta >= 220) highlights.push(`+${ehpDelta} Effective HP aligns well with your ${ps.defenseWeight}% survivability priority.`);
-  if (ehpDelta <= -220) warnings.push(`${ehpDelta} Effective HP drop — risky for ${ps.contentFocus}.`);
-  if (dMoveSpeed > 0) highlights.push(`+${dMoveSpeed}% Movement Speed speeds up Dodge Roll recovery and clear pace.`);
-  if (dChaos >= 15) highlights.push(`+${dChaos}% Chaos Resistance directly patches endgame Waystone survivability.`);
+  let verdict: UpgradeEvaluation['verdict'] = 'Sidegrade';
+  if (signs.length > 0 && signs.every((sign) => sign > 0)) verdict = 'Upgrade';
+  else if (signs.length > 0 && signs.every((sign) => sign < 0)) verdict = 'Downgrade';
 
-  // Check if any elemental resistance drops under 75% cap
-  if (metrics.resistances.fire + dFire < 75 && dFire < 0) warnings.push(`Fire Resistance drops to ${metrics.resistances.fire + dFire}% (below 75% cap).`);
-  if (metrics.resistances.cold + dCold < 75 && dCold < 0) warnings.push(`Cold Resistance drops to ${metrics.resistances.cold + dCold}% (below 75% cap).`);
-  if (metrics.resistances.lightning + dLightning < 75 && dLightning < 0) warnings.push(`Lightning Resistance drops to ${metrics.resistances.lightning + dLightning}% (below 75% cap).`);
+  if (dGemLevels > 0) {
+    highlights.push(`+${dGemLevels} to skill gem levels on this item. Skill DPS is not calculated from that.`);
+  }
+  if (weaponPanelDpsDelta != null && weaponPanelDpsDelta !== 0) {
+    highlights.push(
+      `Weapon panel damage changes by ${weaponPanelDpsDelta}. That is the item's displayed attack damage, not skill DPS.`,
+    );
+  }
+  if (dSpirit >= 10) highlights.push(`+${dSpirit} Spirit on this item.`);
+  if (metrics.spiritAvailable + dSpirit < 0 && metrics.spiritTotal > 0 && build.baseSpirit > 0) {
+    warnings.push(`Equipping this drops known Spirit below reservations by ${Math.abs(metrics.spiritAvailable + dSpirit)}.`);
+  }
+  if (dLife > 0) highlights.push(`+${dLife} flat life.`);
+  if (dLife < 0) warnings.push(`${dLife} flat life.`);
+  if (dChaos >= 15) highlights.push(`+${dChaos}% chaos resistance on this item.`);
+  if (metrics.resistances.fire + dFire < metrics.resistances.fire && dFire < 0) {
+    warnings.push(`Fire resistance bonus changes by ${dFire}% (to ${metrics.resistances.fire + dFire}%).`);
+  }
+  if (metrics.resistances.cold + dCold < metrics.resistances.cold && dCold < 0) {
+    warnings.push(`Cold resistance bonus changes by ${dCold}% (to ${metrics.resistances.cold + dCold}%).`);
+  }
+  if (metrics.resistances.lightning + dLightning < metrics.resistances.lightning && dLightning < 0) {
+    warnings.push(`Lightning resistance bonus changes by ${dLightning}% (to ${metrics.resistances.lightning + dLightning}%).`);
+  }
+  if (highlights.length === 0) {
+    highlights.push('Parsed stats are close. Skill DPS is not part of this comparison.');
+  }
 
-  if (highlights.length === 0) highlights.push('Comparable baseline rolls — check rune flexibility or secondary utility mods.');
-
-  let runeRecommendation = 'Socket Iron Runes (20% local Defence/Phys) if resistances are already capped.';
-  if (metrics.resistances.fire + dFire < 75) runeRecommendation = 'Socket Desert Rune (+12% Fire Resistance) to stay capped at 75%.';
-  else if (metrics.resistances.cold + dCold < 75) runeRecommendation = 'Socket Glacial Rune (+12% Cold Resistance) to restore elemental cap.';
-  else if (metrics.resistances.lightning + dLightning < 75) runeRecommendation = 'Socket Storm Rune (+12% Lightning Resistance) to restore elemental cap.';
-  else if (metrics.resistances.chaos + dChaos < 50) runeRecommendation = 'Socket Soul Core of Tacati (+7% Chaos Resistance) to patch T15+ Chaos hits.';
-  else if (isSpellCaster && (slot === 'MainHand' || slot === 'OffHand')) runeRecommendation = 'Socket Soul Core of Zalatl (+2% max Mana) or Soul Core of Azcapa (+10% Rarity) depending on budget.';
+  let runeRecommendation = 'Rune values are not in the pinned data, so no specific rune is recommended.';
+  if (metrics.resistances.fire + dFire < 75) runeRecommendation = 'Fire resistance bonus is under 75% before difficulty penalty. A fire resistance rune may help; its exact value is not calculated here.';
+  else if (metrics.resistances.cold + dCold < 75) runeRecommendation = 'Cold resistance bonus is under 75% before difficulty penalty. A cold resistance rune may help; its exact value is not calculated here.';
+  else if (metrics.resistances.lightning + dLightning < 75) runeRecommendation = 'Lightning resistance bonus is under 75% before difficulty penalty. A lightning resistance rune may help; its exact value is not calculated here.';
 
   const delta: UpgradeDelta = {
     life: dLife,
@@ -461,14 +411,14 @@ export function evaluateItemUpgrade(
     coldRes: dCold,
     lightningRes: dLightning,
     chaosRes: dChaos,
-    estimatedDpsPct,
-    ehpDelta,
-    playstyleScoreDelta,
+    weaponPanelDpsDelta,
+    ehpDelta: null,
+    playstyleScoreDelta: 0,
   };
 
   return {
     verdict,
-    confidence: Math.abs(playstyleScoreDelta) > 12 ? 'High' : 'Medium',
+    confidence: 'Medium',
     candidate: { ...candidate, slot },
     current,
     delta,

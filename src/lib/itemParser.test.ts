@@ -53,7 +53,7 @@ function createCasterFixture(): Poe2Build {
     className: 'Sorceress',
     ascendancy: 'Stormweaver',
     level: 94,
-    source: 'BuildPlanner JSON',
+    source: 'Path of Mastery JSON',
     lastSyncedAt: '2027-01-01T00:00:00Z',
     emblemUrl: '',
     baseAttributes: { strength: 22, dexterity: 28, intelligence: 218 },
@@ -121,6 +121,7 @@ function createCasterFixture(): Poe2Build {
       },
     ],
     passiveNodes: [],
+    passiveAllocation: null,
   };
 }
 
@@ -172,9 +173,11 @@ test('evaluates +5 Lightning wand as a clear Upgrade for caster fixture', () => 
 
   const result = evaluateItemUpgrade(caster, metrics, candidate, 'MainHand');
   assert.equal(result.verdict, 'Upgrade');
-  assert.ok(result.delta.estimatedDpsPct > 15, `Expected >15% DPS gain, got ${result.delta.estimatedDpsPct}`);
   assert.ok(result.delta.mana > 0);
-  assert.ok(result.highlights.length >= 1);
+  assert.equal(result.delta.weaponPanelDpsDelta, null);
+  assert.equal(result.delta.ehpDelta, null);
+  assert.ok(result.highlights.some((line) => line.toLowerCase().includes('gem')));
+  assert.ok(!('estimatedDpsPct' in result.delta));
 });
 
 test('parses PoE 2 dual-resistance, dual-attribute, and Sceptre Spirit property lines accurately', () => {

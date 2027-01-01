@@ -193,7 +193,7 @@ export function OverviewView({
               onClick={onJumpToTree}
               className="inline-flex items-center gap-2 rounded-md border border-[#2F3440] bg-[#1B1E25] px-4 py-2 text-sm font-medium text-[#E6E2D8] transition-colors hover:border-[#C89B54]/60 hover:text-[#F5E6C8] whitespace-nowrap shrink-0"
             >
-              Optimize Tree
+              Passive Tree
               <ArrowRight className="h-4 w-4 text-[#C89B54]" />
             </button>
             <button
@@ -212,14 +212,18 @@ export function OverviewView({
       <section aria-label="Character Core Metrics" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-lg border border-[#272B35] bg-[#14161B] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[#969187]">
-            <span>Est. Primary DPS</span>
+            <span>Skill DPS</span>
             <Swords className="h-4 w-4 text-[#C89B54]" aria-hidden="true" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold text-[#F3EFE6] tabular-nums">
-            {metrics.primaryDps > 0 ? metrics.primaryDps.toLocaleString() : '—'}
+            Not calculated
           </p>
           <p className="mt-1.5 text-xs text-[#969187]">
-            {build.skills.find((s) => s.category === 'Active')?.gemName || 'No active skill'}
+            {metrics.reportedSkillDps != null
+              ? `Import reported ${metrics.reportedSkillDps.toLocaleString()}. Not recalculated.`
+              : metrics.mainHandPanelDps != null
+                ? `Weapon panel ${metrics.mainHandPanelDps.toLocaleString()}. Not skill DPS.`
+                : 'No skill DPS is computed.'}
             <span className="mx-1.5 text-[#494E5A]">·</span>
             Anoint: {build.anointName || 'None'}
           </p>
@@ -227,14 +231,14 @@ export function OverviewView({
 
         <div className="rounded-lg border border-[#272B35] bg-[#14161B] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-[#969187]">
-            <span>Effective HP Pool</span>
+            <span>Life</span>
             <Shield className="h-4 w-4 text-[#4B8FD6]" aria-hidden="true" />
           </div>
           <p className="mt-2 font-mono text-2xl font-semibold text-[#F3EFE6] tabular-nums">
-            {metrics.effectiveHp.toLocaleString()}
+            {metrics.life == null ? '—' : metrics.life.toLocaleString()}
           </p>
-          <p className="mt-1.5 font-mono text-[11px] text-[#969187] tabular-nums whitespace-nowrap">
-            Life {metrics.life.toLocaleString()} · ES {metrics.energyShield.toLocaleString()} · MP {metrics.mana.toLocaleString()}
+          <p className="mt-1.5 font-mono text-[11px] text-[#969187] tabular-nums">
+            ES {metrics.energyShield.toLocaleString()} · Mana not calculated
           </p>
         </div>
 
@@ -257,7 +261,7 @@ export function OverviewView({
         </div>
 
         <div className="rounded-lg border border-[#272B35] bg-[#14161B] p-5">
-          <div className="text-xs font-medium text-[#969187]">Endgame Resistances</div>
+          <div className="text-xs font-medium text-[#969187]">Resistance bonuses</div>
           <div className="mt-2.5 grid grid-cols-4 gap-2 font-mono text-sm tabular-nums">
             <div>
               <div className="text-[11px] text-[#969187]">Fire</div>
@@ -396,7 +400,7 @@ export function OverviewView({
             <div className="border-b border-[#272B35] px-5 py-4">
               <h2 className="font-display text-lg font-semibold text-[#F3EFE6]">Skill & Spirit Gems</h2>
               <p className="text-xs text-[#969187]">
-                PoE 2 direct gem sockets · Weapon Set I ({metrics.weaponSet1Passives} pts) / Set II ({metrics.weaponSet2Passives} pts)
+                PoE 2 skill gems · Set I ({metrics.weaponSet1Passives} pts) / Set II ({metrics.weaponSet2Passives} pts) / Set III ({metrics.weaponSet3Passives} pts)
               </p>
             </div>
             <div className="divide-y divide-[#20232C]">

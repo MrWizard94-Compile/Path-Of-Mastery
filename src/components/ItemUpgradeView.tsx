@@ -37,16 +37,17 @@ const ALL_SLOTS: { value: ItemSlot | ''; label: string }[] = [
   { value: 'Belt', label: 'Belt' },
 ];
 
-function formatDelta(val: number, suffix = ''): string {
+function formatDelta(val: number | null, suffix = ''): string {
+  if (val == null) return '—';
   if (val > 0) return `+${val}${suffix}`;
   if (val < 0) return `${val}${suffix}`;
   return `0${suffix}`;
 }
 
-function deltaTone(val: number): string {
+function deltaTone(val: number | null): string {
+  if (val == null || val === 0) return 'text-[#8E897F]';
   if (val > 0) return 'text-[#5CC08C]';
-  if (val < 0) return 'text-[#E05A64]';
-  return 'text-[#8E897F]';
+  return 'text-[#E05A64]';
 }
 
 export function ItemUpgradeView({
@@ -99,6 +100,7 @@ export function ItemUpgradeView({
         try {
           const resp = await fetch('/api/ai/narrate-item', {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               build,
@@ -290,15 +292,15 @@ export function ItemUpgradeView({
               {/* Core Delta Grid */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-md bg-[#101217] p-3.5">
-                  <div className="text-xs text-[#8E897F]">Est. DPS Delta</div>
-                  <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${deltaTone(evaluation.delta.estimatedDpsPct)}`}>
-                    {formatDelta(evaluation.delta.estimatedDpsPct, '%')}
+                  <div className="text-xs text-[#8E897F]">Weapon panel DPS</div>
+                  <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${deltaTone(evaluation.delta.weaponPanelDpsDelta)}`}>
+                    {formatDelta(evaluation.delta.weaponPanelDpsDelta)}
                   </div>
                 </div>
                 <div className="rounded-md bg-[#101217] p-3.5">
                   <div className="text-xs text-[#8E897F]">Effective HP</div>
-                  <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${deltaTone(evaluation.delta.ehpDelta)}`}>
-                    {formatDelta(evaluation.delta.ehpDelta)}
+                  <div className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#969187]">
+                    Not calculated
                   </div>
                 </div>
                 <div className="rounded-md bg-[#101217] p-3.5">
@@ -308,9 +310,9 @@ export function ItemUpgradeView({
                   </div>
                 </div>
                 <div className="rounded-md bg-[#101217] p-3.5">
-                  <div className="text-xs text-[#8E897F]">Playstyle Fit</div>
-                  <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${deltaTone(evaluation.delta.playstyleScoreDelta)}`}>
-                    {formatDelta(evaluation.delta.playstyleScoreDelta)}
+                  <div className="text-xs text-[#8E897F]">Mana</div>
+                  <div className={`mt-1 font-mono text-lg font-semibold tabular-nums ${deltaTone(evaluation.delta.mana)}`}>
+                    {formatDelta(evaluation.delta.mana)}
                   </div>
                 </div>
               </div>

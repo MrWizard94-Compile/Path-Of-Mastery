@@ -81,7 +81,7 @@ export interface PassiveNode {
   x: number;
   y: number;
   allocated: boolean;
-  weaponSet: 'Shared' | 'Set I' | 'Set II';
+  weaponSet: 'Shared' | 'Set I' | 'Set II' | 'Set III';
   category: 'Offense' | 'Defense' | 'Utility' | 'Spirit' | 'Crit' | 'Ailment';
   stats: string[];
   connections: string[];
@@ -116,6 +116,17 @@ export interface PlaystyleProfile {
   notes: string;
 }
 
+export interface PassiveAllocation {
+  hashes: number[];
+  specialisations: {
+    set1: number[];
+    set2: number[];
+    set3: number[];
+  };
+  questStats: string[];
+  unresolvedHashes: number[];
+}
+
 export interface Poe2Build {
   id: string;
   characterName: string;
@@ -124,7 +135,7 @@ export interface Poe2Build {
   className: string;
   ascendancy: string;
   level: number;
-  source: 'GGG API Sync' | 'BuildPlanner JSON';
+  source: 'GGG API Sync' | 'Path of Mastery JSON';
   lastSyncedAt: string;
   emblemUrl: string;
   baseAttributes: {
@@ -136,35 +147,50 @@ export interface Poe2Build {
   items: PoeItem[];
   skills: SkillSetup[];
   passiveNodes: PassiveNode[];
+  passiveAllocation: PassiveAllocation | null;
   anointName: string;
   playstyle: PlaystyleProfile;
 }
 
 export interface BuildMetrics {
-  life: number;
+  /** Null when level is missing. Otherwise the documented 1.0 life curve, not a defence score. */
+  life: number | null;
+  lifeNote: string;
   energyShield: number;
-  mana: number;
-  effectiveHp: number;
+  /** Null. Base mana per level is not in the 1.0.1 tree export, so no mana total is invented. */
+  mana: number | null;
+  manaFromIntelligenceAndGear: number;
+  /** Always null. Effective HP is not calculated. */
+  effectiveHp: null;
   armour: number;
   evasion: number;
   spiritTotal: number;
   spiritReserved: number;
   spiritAvailable: number;
+  spiritNote: string;
   resistances: {
     fire: number;
     cold: number;
     lightning: number;
     chaos: number;
   };
+  resistanceNote: string;
   attributes: {
     strength: number;
     dexterity: number;
     intelligence: number;
   };
-  primaryDps: number;
+  /** Always null. Skill DPS is not calculated. */
+  primaryDps: null;
+  /** Present only when an import already carried an estimatedDps figure. Not calculated here. */
+  reportedSkillDps: number | null;
+  /** Displayed weapon damage times attacks per second. Not skill DPS. */
+  mainHandPanelDps: number | null;
   allocatedPassives: number;
   weaponSet1Passives: number;
   weaponSet2Passives: number;
+  weaponSet3Passives: number;
+  unresolvedPassives: number;
   weaknesses: string[];
   strengths: string[];
 }
@@ -180,8 +206,9 @@ export interface UpgradeDelta {
   coldRes: number;
   lightningRes: number;
   chaosRes: number;
-  estimatedDpsPct: number;
-  ehpDelta: number;
+  /** Null unless both items expose a weapon-panel damage number. Not skill DPS. */
+  weaponPanelDpsDelta: number | null;
+  ehpDelta: null;
   playstyleScoreDelta: number;
 }
 
@@ -215,7 +242,7 @@ export interface TreeOptimizationPlan {
     notable: string;
     distilledEmotions: string;
     reason: string;
-  };
+  } | null;
   weaponSetTip: string;
   providerUsed: string;
 }
@@ -223,9 +250,9 @@ export interface TreeOptimizationPlan {
 export interface PassiveNodePreviewDelta {
   nodeId: string;
   action: 'allocate' | 'refund';
-  dpsDelta: number;
-  dpsDeltaPct: number;
-  ehpDelta: number;
+  dpsDelta: null;
+  dpsDeltaPct: null;
+  ehpDelta: null;
   lifeDelta: number;
   esDelta: number;
   manaDelta: number;
@@ -266,6 +293,7 @@ export interface CompendiumClass {
   ascendancies: {
     name: string;
     signature: string;
+    published?: boolean;
   }[];
   playstyleIdentity: string;
 }

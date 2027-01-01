@@ -9,7 +9,8 @@ import {
   previewPassiveNodeToggle,
 } from './buildEngine';
 import { decodeBuildFromShareParam, encodeBuildToShareParam } from './buildShare';
-import { normalizeGggCharacter, parseBuildPlannerJson } from './poe2Schema';
+import { normalizeGggCharacter, parseMasteryBuildJson } from './poe2Schema';
+import { resolvePassiveAllocation, type PassiveTreeFile } from './passiveTree';
 import { emptyStats } from './stats';
 import type { Poe2Build } from '../types/poe2';
 
@@ -22,7 +23,7 @@ function createBuildFixture(): Poe2Build {
     className: 'Sorceress',
     ascendancy: 'Stormweaver',
     level: 94,
-    source: 'BuildPlanner JSON',
+    source: 'Path of Mastery JSON',
     lastSyncedAt: '2027-01-01T00:00:00Z',
     emblemUrl: '',
     baseAttributes: { strength: 22, dexterity: 28, intelligence: 218 },
@@ -122,7 +123,7 @@ function createBuildFixture(): Poe2Build {
         allocated: true,
         weaponSet: 'Shared',
         category: 'Utility',
-        stats: ['+10 Intelligence'],
+        stats: ['+10 to Intelligence'],
         connections: ['n-crit', 'n-def'],
         pointCost: 1,
       },
@@ -153,75 +154,121 @@ function createBuildFixture(): Poe2Build {
         pointCost: 3,
       },
     ],
+    passiveAllocation: null,
   };
 }
 
-test('computes accurate Spirit reservation, resistances, and EHP', () => {
+test('computes documented life, spirit, and resistance bonuses without inventing EHP or skill DPS', () => {
   const build = createBuildFixture();
   const metrics = computeBuildMetrics(build);
 
-  // Base 100 + Body 48 + Amulet 42 = 190 Spirit total
+  // 28 + (94-1)*12 + 22*2 + 300 flat life. No increased life on these nodes.
+  assert.equal(metrics.life, 1488);
+  assert.equal(metrics.energyShield, 1890);
+  assert.equal(metrics.mana, null);
+  assert.equal(metrics.manaFromIntelligenceAndGear, (218 + 10) * 2 + 900);
   assert.equal(metrics.spiritTotal, 190);
-  // Archmage 100 + Clarity (+10 Spirit) + Grim Feast 30 = 140 reserved
   assert.equal(metrics.spiritReserved, 140);
   assert.equal(metrics.spiritAvailable, 50);
-
-  // Elemental resists capped (75+) after -60 Cruel penalty
-  assert.ok(metrics.resistances.fire >= 75);
-  assert.ok(metrics.resistances.cold >= 75);
-  assert.ok(metrics.resistances.lightning >= 75);
-  assert.ok(metrics.effectiveHp > 5000);
+  assert.equal(metrics.resistances.fire, 140);
+  assert.equal(metrics.resistances.cold, 140);
+  assert.equal(metrics.resistances.lightning, 140);
+  assert.equal(metrics.effectiveHp, null);
+  assert.equal(metrics.primaryDps, null);
+  assert.equal(metrics.reportedSkillDps, 142500);
+  assert.equal(metrics.mainHandPanelDps, null);
 });
 
-test('returns 0 primaryDps rather than fabricated fallback when no skill reports DPS', () => {
+test('reports skill DPS as not calculated when no skill carries a figure', () => {
   const build = createBuildFixture();
   build.skills[0].estimatedDps = 0;
   const metrics = computeBuildMetrics(build);
-  assert.equal(metrics.primaryDps, 0);
+  assert.equal(metrics.primaryDps, null);
+  assert.equal(metrics.reportedSkillDps, null);
 });
 
-test('previewPassiveNodeToggle calculates accurate DPS and EHP deltas for hover tooltips', () => {
+test('refuses life when level is missing and forces life to 1 under Chaos Inoculation', () => {
+  const missing = createBuildFixture();
+  missing.level = 0;
+  assert.equal(computeBuildMetrics(missing).life, null);
+
+  const inoculated = createBuildFixture();
+  inoculated.passiveNodes = [
+    {
+      ...inoculated.passiveNodes[1],
+      id: '56349',
+      name: 'Chaos Inoculation',
+      kind: 'Keystone',
+      allocated: true,
+      stats: ['Maximum Life is 1', 'Immune to Chaos Damage and Bleeding'],
+    },
+  ];
+  assert.equal(computeBuildMetrics(inoculated).life, 1);
+});
+
+test('resolves Chaos Inoculation from the pinned 1.0.1 tree and keeps unknown hashes unresolved', () => {
+  const tree = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'game-data/sources/passive-tree-1.0.1.json'), 'utf8'),
+  ) as PassiveTreeFile;
+  const { nodes, unresolved } = resolvePassiveAllocation(
+    {
+      hashes: [56349, 999999999],
+      specialisations: { set1: [], set2: [], set3: [] },
+      questStats: [],
+      unresolvedHashes: [],
+    },
+    tree,
+  );
+  const ci = nodes.find((node) => node.id === '56349');
+  assert.ok(ci);
+  assert.equal(ci.name, 'Chaos Inoculation');
+  assert.equal(ci.kind, 'Keystone');
+  assert.equal(ci.allocated, true);
+  assert.ok(ci.stats.some((line) => /maximum life is 1/i.test(line)));
+  assert.deepEqual(unresolved, [999999999]);
+  assert.equal(nodes.some((node) => node.id === '999999999'), false);
+});
+
+test('previewPassiveNodeToggle reports defence flats and refuses DPS or EHP deltas', () => {
   const build = createBuildFixture();
 
-  // Start node cannot be toggled
   assert.equal(previewPassiveNodeToggle(build, 'n-start'), null);
 
-  // Unallocated Defense node should show allocate action and positive EHP + ES delta
   const defPreview = previewPassiveNodeToggle(build, 'n-def');
   assert.ok(defPreview);
   assert.equal(defPreview.action, 'allocate');
-  assert.ok(defPreview.ehpDelta > 0, `Expected positive EHP delta, got ${defPreview.ehpDelta}`);
+  assert.equal(defPreview.ehpDelta, null);
+  assert.equal(defPreview.dpsDelta, null);
+  assert.equal(defPreview.dpsDeltaPct, null);
   assert.ok(defPreview.esDelta > 0, `Expected positive ES delta, got ${defPreview.esDelta}`);
 
-  // Allocated Crit node should show refund action and negative DPS % delta
   const critPreview = previewPassiveNodeToggle(build, 'n-crit');
   assert.ok(critPreview);
   assert.equal(critPreview.action, 'refund');
-  assert.ok(critPreview.dpsDeltaPct < 0, `Expected negative DPS % delta, got ${critPreview.dpsDeltaPct}`);
+  assert.equal(critPreview.dpsDeltaPct, null);
 });
 
-test('detects Controlled Destruction + Crit passive conflict and recommends swap', () => {
+test('allocation audit does not invent a swap or an anoint', () => {
   const build = createBuildFixture();
   const metrics = computeBuildMetrics(build);
   const plan = generateTreeOptimizationPlan(build, metrics);
 
-  assert.ok(plan.swaps.length >= 1);
-  assert.equal(plan.swaps[0].refundNodeName, 'Overcharge Precision');
-  assert.equal(plan.swaps[0].priority, 'High');
-  assert.ok(plan.recommendedAnoint.notable.length > 0);
+  assert.deepEqual(plan.swaps, []);
+  assert.equal(plan.recommendedAnoint, null);
+  assert.match(plan.summary, /does not recommend refunds or anoints/);
 });
 
 test('rejects Path of Building strings, requires name/class, and never fabricates passives or DPS', () => {
   assert.throws(
-    () => parseBuildPlannerJson('eJx1Vktv2zAMvutXGLqX'),
-    /Path of Building \(PoB\) codes are not used here/,
+    () => parseMasteryBuildJson('eJx1Vktv2zAMvutXGLqX'),
+    /Path of Building codes are not imported/,
   );
   assert.throws(
-    () => parseBuildPlannerJson('<PathOfBuilding><Build /></PathOfBuilding>'),
-    /Path of Building \(PoB\) codes are not used here/,
+    () => parseMasteryBuildJson('<PathOfBuilding><Build /></PathOfBuilding>'),
+    /Path of Building codes are not imported/,
   );
   assert.throws(
-    () => parseBuildPlannerJson('{}'),
+    () => parseMasteryBuildJson('{}'),
     /missing required field "name"/,
   );
 
@@ -232,7 +279,7 @@ test('rejects Path of Building strings, requires name/class, and never fabricate
     level: 90,
     skills: [{ name: 'Tempest Flurry', level: 20, supports: ['Martial Tempo', 'Lightning Infusion'] }],
   });
-  const imported = parseBuildPlannerJson(validJson);
+  const imported = parseMasteryBuildJson(validJson);
   assert.equal(imported.characterName, 'Kaelen_Storm');
   assert.equal(imported.className, 'Monk');
   assert.equal(imported.ascendancy, 'Invoker');
@@ -240,7 +287,9 @@ test('rejects Path of Building strings, requires name/class, and never fabricate
   assert.equal(imported.skills.length, 1);
   assert.equal(imported.skills[0].estimatedDps, 0);
   assert.equal(imported.passiveNodes.length, 0);
+  assert.equal(imported.source, 'Path of Mastery JSON');
   assert.equal(imported.league, '');
+  assert.equal(computeBuildMetrics(imported).primaryDps, null);
 });
 
 test('normalizeGggCharacter extracts real API fields without fabricating DPS or passives', () => {
@@ -311,11 +360,12 @@ test('versioned game data bundle exists and passes 100% mod parser coverage', ()
   assert.equal(bundle.modParserCheck.unrecognized.length, 0);
 });
 
-test('preserves reported skill DPS without penalty when no passive nodes are imported', () => {
+test('keeps an imported skill DPS figure as reported, and does not turn it into calculated DPS', () => {
   const build = createBuildFixture();
   build.passiveNodes = [];
   const metrics = computeBuildMetrics(build);
-  assert.equal(metrics.primaryDps, 142500);
+  assert.equal(metrics.primaryDps, null);
+  assert.equal(metrics.reportedSkillDps, 142500);
 });
 
 test('sanitizes malformed passiveNodes and invalid item slots safely during import', () => {
@@ -325,7 +375,7 @@ test('sanitizes malformed passiveNodes and invalid item slots safely during impo
     items: [{ slot: 'InvalidSlotName', name: 'Weird Gear', itemLevel: 999 }],
     passiveNodes: [null, 'bad-entry', { name: 'Partial Node', x: 'NaN', connections: 'not-an-array' }],
   });
-  const parsed = parseBuildPlannerJson(malformed);
+  const parsed = parseMasteryBuildJson(malformed);
   assert.equal(parsed.items[0].slot, 'MainHand');
   assert.equal(parsed.items[0].itemLevel, 100);
   assert.equal(parsed.passiveNodes.length, 1);
@@ -333,26 +383,29 @@ test('sanitizes malformed passiveNodes and invalid item slots safely during impo
   assert.deepEqual(parsed.passiveNodes[0].stats, []);
   assert.equal(parsed.passiveNodes[0].x, 0);
 
-  // Must compute cleanly without throwing
   const metrics = computeBuildMetrics(parsed);
-  assert.ok(Number.isFinite(metrics.effectiveHp));
+  assert.equal(metrics.life, null);
+  assert.equal(metrics.effectiveHp, null);
+  assert.equal(metrics.primaryDps, null);
 });
 
-test('generates grounded built-in chat advice referencing character stats and routes intents accurately', () => {
+test('generates grounded built-in chat advice without inventing EHP, DPS, or a respec', () => {
   const build = createBuildFixture();
   const metrics = computeBuildMetrics(build);
   const survReply = generateBuiltInChatAdvice(build, metrics, 'How can I survive pinnacle bosses better?');
   assert.ok(survReply.includes('FixtureCaster'));
-  assert.ok(survReply.includes('EHP'));
+  assert.ok(survReply.includes('1,488') || survReply.includes('1488'));
+  assert.ok(survReply.includes('Effective HP is not calculated.'));
 
   const spiritReply = generateBuiltInChatAdvice(build, metrics, 'Audit my Spirit reservation and Support Gem links.');
-  assert.ok(spiritReply.includes('140 / 190 Spirit'));
+  assert.ok(spiritReply.includes('140 reserved / 190 total'));
 
   const respecReply = generateBuiltInChatAdvice(build, metrics, 'Which passive nodes should I respec for my playstyle?');
-  assert.ok(respecReply.includes('Overcharge Precision'));
+  assert.ok(respecReply.includes('does not recommend refunds or anoints'));
+  assert.equal(respecReply.includes('Overcharge Precision'), false);
 });
 
-test('sanitizes string/NaN item stats, null items/skills, and invalid playstyle in parseBuildPlannerJson', () => {
+test('sanitizes string/NaN item stats, null items/skills, and invalid playstyle', () => {
   const hostile = JSON.stringify({
     name: 'HostilePayload',
     class: 'Monk',
@@ -375,7 +428,7 @@ test('sanitizes string/NaN item stats, null items/skills, and invalid playstyle 
     },
   });
 
-  const parsed = parseBuildPlannerJson(hostile);
+  const parsed = parseMasteryBuildJson(hostile);
   assert.equal(parsed.items.length, 1);
   assert.equal(parsed.items[0].stats.life, 120);
   assert.equal(parsed.items[0].stats.fireRes, 0);
@@ -389,10 +442,11 @@ test('sanitizes string/NaN item stats, null items/skills, and invalid playstyle 
   assert.equal(parsed.playstyle.comboTolerance, 50);
 
   const metrics = computeBuildMetrics(parsed);
-  assert.ok(Number.isFinite(metrics.life));
-  assert.ok(Number.isFinite(metrics.effectiveHp));
+  assert.equal(metrics.life, null);
+  assert.equal(metrics.effectiveHp, null);
   const plan = generateTreeOptimizationPlan(parsed, metrics);
-  assert.equal(plan.recommendedAnoint.notable, 'Subterfuge Mask');
+  assert.equal(plan.recommendedAnoint, null);
+  assert.deepEqual(plan.swaps, []);
 });
 
 test('normalizeGggCharacter extracts item base defences and weapon DPS from GGG properties array', () => {

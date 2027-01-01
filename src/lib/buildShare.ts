@@ -1,5 +1,5 @@
 import type { Poe2Build } from '../types/poe2.ts';
-import { parseBuildPlannerJson } from './poe2Schema.ts';
+import { parseMasteryBuildJson } from './poe2Schema.ts';
 
 const MAX_DECOMPRESSED_BYTES = 512 * 1024;
 
@@ -89,7 +89,7 @@ export async function encodeBuildToShareParam(build: Poe2Build): Promise<string>
 }
 
 /**
- * Decodes a `?b=...` share token 100% client-side and validates it through parseBuildPlannerJson.
+ * Decodes a `?b=...` share token client-side and validates it through parseMasteryBuildJson.
  */
 export async function decodeBuildFromShareParam(token: string): Promise<Poe2Build> {
   const trimmed = token.trim();
@@ -109,5 +109,5 @@ export async function decodeBuildFromShareParam(token: string): Promise<Poe2Buil
     throw new Error('Unrecognized build share link format.');
   }
 
-  return parseBuildPlannerJson(jsonText);
+  return parseMasteryBuildJson(jsonText);
 }

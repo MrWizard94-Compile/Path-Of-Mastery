@@ -60,7 +60,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         const metrics = computeBuildMetrics(req.build);
         const evaluation = evaluateItemUpgrade(req.build, metrics, parsed, req.targetSlot);
         const article = evaluation.verdict === 'Upgrade' ? 'an' : 'a';
-        const aiNarrative = `Based on your **${req.build.playstyle.archetype}** setup (${req.build.playstyle.contentFocus}), **${evaluation.candidate.name}** is ${article} **${evaluation.verdict}** over ${evaluation.current?.name || 'an empty slot'}. ${evaluation.highlights[0]} ${evaluation.warnings[0] ? `Watch out: ${evaluation.warnings[0]}` : ''} Recommended socket: ${evaluation.runeRecommendation}`;
+        const aiNarrative = `**${evaluation.candidate.name}** is ${article} **${evaluation.verdict}** against ${evaluation.current?.name || 'an empty slot'} on parsed item stats. Skill DPS is not calculated. ${evaluation.highlights[0] || ''} ${evaluation.warnings[0] ? `Watch out: ${evaluation.warnings[0]}` : ''} ${evaluation.runeRecommendation}`;
         self.postMessage({
           id: req.id,
           ok: true,
