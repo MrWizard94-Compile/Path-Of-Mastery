@@ -68,18 +68,18 @@ function parseWeaponSetCode(raw: unknown): 'Both' | 'Set I' | 'Set II' {
 }
 
 /**
- * Parses Path of Exile 2's native Build Planner `.build` / `.json` format or Path Of Mastery build JSON.
- * Explicitly rejects Path of Building (PoB) XML/Base64 strings, enforces Weapon Set restrictions
- * on Keystones & Jewel sockets, and preserves local-vs-global provenance.
+ * Parses a Path of Mastery JSON build. The same object is what this app downloads.
+ * This is not a Grinding Gear Games build-planner export.
+ * Path of Building codes are rejected.
  */
 export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   const trimmed = rawJson.trim();
   if (!trimmed) {
-    throw new Error('Paste a Path of Exile 2 BuildPlanner .build / JSON payload before importing.');
+    throw new Error('Paste a Path of Mastery JSON build before importing.');
   }
   if (/^eJx|^<PathOfBuilding/i.test(trimmed)) {
     throw new Error(
-      'Path of Building (PoB) codes are not used here. Please import via Official PoE 2 API Sync or native PoE 2 BuildPlanner .build / JSON.',
+      'Path of Building (PoB) codes are not used here. Use account sync or a Path of Mastery JSON build.',
     );
   }
 
@@ -87,7 +87,7 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
   try {
     parsed = JSON.parse(trimmed) as Record<string, unknown>;
   } catch {
-    throw new Error('Invalid JSON syntax. Paste valid Path of Exile 2 BuildPlanner .build / JSON.');
+    throw new Error('Invalid JSON syntax. Paste a Path of Mastery JSON build.');
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -284,7 +284,7 @@ export function parseBuildPlannerJson(rawJson: string): Poe2Build {
       };
     });
 
-  // Official GGG `.build` compact `passives[]` entries (`{ id, level_interval, weapon_set }` or bare IDs)
+  // Compact passives from a Path of Mastery JSON file (`{ id, level_interval, weapon_set }` or bare ids).
   const rawCompactPassives = Array.isArray(parsed.passives) ? parsed.passives : [];
   const compactPassives = rawCompactPassives
     .slice(0, 300)

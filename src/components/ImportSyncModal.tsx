@@ -129,7 +129,7 @@ export function ImportSyncModal({
     setApiError(null);
     if (authStatus && !authStatus.oauthConfigured) {
       setApiError(
-        'POE_CLIENT_ID & POE_CLIENT_SECRET are not configured in server environment variables yet. Add them in your server secrets or switch to BuildPlanner JSON import.',
+        'This server has no POE_CLIENT_ID or POE_CLIENT_SECRET. Grinding Gear Games is not accepting new OAuth applications. Import a Path of Mastery JSON file instead.',
       );
       return;
     }
@@ -189,7 +189,7 @@ export function ImportSyncModal({
   const handleImportJson = async () => {
     setJsonError(null);
     if (!jsonInput.trim()) {
-      setJsonError('Paste or upload a native Path of Exile 2 .build / JSON payload before importing.');
+      setJsonError('Paste or upload a Path of Mastery JSON file before importing.');
       return;
     }
     setImportingJson(true);
@@ -200,7 +200,7 @@ export function ImportSyncModal({
         body: JSON.stringify({ rawJson: jsonInput }),
       });
       const data = (await res.json()) as { build?: Poe2Build; error?: string };
-      if (!res.ok || !data.build) throw new Error(data.error || 'Could not import .build / JSON.');
+      if (!res.ok || !data.build) throw new Error(data.error || 'Could not import that JSON file.');
       onBuildImported(data.build);
       setJsonInput('');
       onClose();
@@ -243,7 +243,7 @@ export function ImportSyncModal({
       setJsonInput(text);
       setJsonError(null);
     } catch {
-      setJsonError('Could not read the selected .build / JSON file.');
+      setJsonError('Could not read the selected JSON file.');
     }
   };
 
@@ -260,7 +260,7 @@ export function ImportSyncModal({
             Import &amp; Sync Path of Exile 2 Build
           </h2>
           <p className="text-xs text-[#969187]">
-            Official PoE 2 API OAuth 2.1 sync or native PoE 2 .build / JSON plans — zero Path of Building dependency
+            Account sync through the official OAuth API, or a Path of Mastery JSON file. Path of Building codes are rejected.
           </p>
         </div>
         <button
@@ -296,7 +296,7 @@ export function ImportSyncModal({
                 : 'border-transparent text-[#969187] hover:text-[#E6E2D8]'
             }`}
           >
-            PoE 2 .build / JSON
+            JSON file
           </button>
         </div>
       </div>
@@ -395,31 +395,29 @@ export function ImportSyncModal({
               </div>
             ) : (
               <p className="text-xs leading-relaxed text-[#969187]">
-                Need to load or export an offline build plan without registering a GGG OAuth client?{' '}
+                Need a build without an OAuth client?{' '}
                 <button
                   type="button"
                   onClick={() => setTab('json')}
                   className="font-medium text-[#DFB46B] underline underline-offset-2"
                 >
-                  Switch to PoE 2 .build / JSON
-                </button>{' '}
-                for two-way in-game BuildPlanner files.
+                  Switch to JSON
+                </button>
+                . That file belongs to Path of Mastery. Path of Exile 2 will not load it.
               </p>
             )}
           </div>
         ) : (
           <div className="space-y-4">
             <div className="rounded-md border border-[#2D323E] bg-[#101217] px-3.5 py-2.5 text-xs leading-relaxed text-[#B8B2A6]">
-              <span className="font-semibold text-[#F0C165]">PoE 2 BuildPlanner Folder:</span> Drop exported{' '}
-              <span className="font-mono text-[#ECE8DF]">.build</span> files into{' '}
-              <span className="font-mono text-[#9AF2FD]">Documents/My Games/Path of Exile 2/BuildPlanner/</span>{' '}
-              to load them <strong className="text-[#F3EFE6]">into</strong> Path of Exile 2. (PoE 2 does not auto-export live characters to that folder — use Official PoE 2 API Sync for live characters, or import/export <span className="font-mono text-[#ECE8DF]">.build</span> plans here.)
+              <span className="font-semibold text-[#F0C165]">Path of Mastery JSON:</span> a{' '}
+              <span className="font-mono text-[#ECE8DF]">.json</span> or{' '}
+              <span className="font-mono text-[#ECE8DF]">.build</span> file saved by this app. It is not a Grinding Gear Games build export, and the game will not read it from a folder. Use account sync for a live character.
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="buildplanner-json-input" className="text-xs font-medium text-[#B8B2A6]">
-                Paste or upload a PoE 2 <span className="font-mono text-[#ECE8DF]">.build</span> or{' '}
-                <span className="font-mono text-[#ECE8DF]">.json</span> file
+                Paste or upload a Path of Mastery <span className="font-mono text-[#ECE8DF]">.json</span> file
               </label>
               <div>
                 <input
@@ -439,7 +437,7 @@ export function ImportSyncModal({
                   className="inline-flex min-h-[38px] items-center gap-1.5 text-xs font-medium text-[#DFB46B] hover:underline whitespace-nowrap shrink-0"
                 >
                   <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
-                  Choose .build / .json File
+                  Choose JSON file
                 </button>
               </div>
             </div>
@@ -449,7 +447,7 @@ export function ImportSyncModal({
               rows={9}
               value={jsonInput}
               onChange={(e) => setJsonInput(e.target.value)}
-              placeholder="Paste a Path of Exile 2 .build plan or Path Of Mastery JSON payload here..."
+              placeholder="Paste a Path of Mastery JSON build here..."
               className="w-full rounded-md border border-[#5C6275] bg-[#0D0E11] p-3 font-mono text-xs text-[#E6E2D8] placeholder-[#7B7F8D] focus:border-[#DFB46B] focus:outline-none"
             />
 
@@ -470,7 +468,7 @@ export function ImportSyncModal({
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-[#D9A74E]/80 bg-[#1B1710] px-3.5 py-2 text-xs font-medium text-[#F7D488] hover:border-[#F0C165] whitespace-nowrap shrink-0"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    Download .build
+                    Download JSON
                   </button>
                   <button
                     type="button"
@@ -482,7 +480,7 @@ export function ImportSyncModal({
                     ) : (
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    {copiedExport ? 'Copied .build JSON' : 'Copy .build JSON'}
+                    {copiedExport ? 'Copied JSON' : 'Copy JSON'}
                   </button>
                 </div>
               ) : (
@@ -496,7 +494,7 @@ export function ImportSyncModal({
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-[#C89B54] px-4 py-2 text-sm font-semibold text-[#0D0E11] hover:bg-[#DFB46B] disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <Upload className="h-4 w-4" aria-hidden="true" />
-                {importingJson ? 'Importing...' : 'Import .build / JSON'}
+                {importingJson ? 'Importing...' : 'Import JSON'}
               </button>
             </div>
           </div>

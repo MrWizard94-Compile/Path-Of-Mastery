@@ -671,7 +671,7 @@ export default function App() {
             className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-[#5C6478] bg-[#131722] px-3.5 py-2 text-xs font-medium text-[#ECE8DF] transition-colors hover:border-[#F0C165] hover:text-[#F7D488] whitespace-nowrap shrink-0"
           >
             <Upload className="h-3.5 w-3.5 text-[#22D3EE]" aria-hidden="true" />
-            Import .build / JSON
+            Import JSON
           </button>
           <button
             type="button"

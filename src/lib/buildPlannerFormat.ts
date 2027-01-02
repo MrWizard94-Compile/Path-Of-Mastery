@@ -2,8 +2,8 @@ import type { BuildPlannerPassiveEntry, ItemSlot, Poe2Build } from '../types/poe
 import { extractCompactPassives, weaponSetNameToCode } from './passiveTreeData.ts';
 
 /**
- * Official Path of Exile 2 In-Game Build Planner `.build` file structure
- * (`Documents/My Games/Path of Exile 2/BuildPlanner/<CharacterName>.build`).
+ * Path of Mastery JSON file saved with a `.build` extension.
+ * Path of Exile 2 does not load this file.
  */
 export interface Poe2BuildPlannerFile {
   name: string;
@@ -69,8 +69,8 @@ const LOCAL_HEADER_SLOTS = new Set<ItemSlot>([
 ]);
 
 /**
- * Exports any `Poe2Build` into a compact, standards-compliant Path of Exile 2 `.build` JSON object
- * ready to drop directly into `Documents/My Games/Path of Exile 2/BuildPlanner/`.
+ * Exports a Path of Mastery JSON object. The `.build` extension is only a filename.
+ * The game will not import it.
  */
 export function exportBuildToPoe2BuildFile(build: Poe2Build): Poe2BuildPlannerFile {
   const passives: BuildPlannerPassiveEntry[] =
@@ -139,7 +139,7 @@ export function exportBuildToPoe2BuildFile(build: Poe2Build): Poe2BuildPlannerFi
 }
 
 /**
- * Triggers a clean browser download of `<CharacterName>.build` (no `window.open` / `window.alert`).
+ * Downloads `<CharacterName>.json`. The contents are Path of Mastery JSON.
  */
 export function downloadPoe2BuildFile(build: Poe2Build): string {
   const payload = exportBuildToPoe2BuildFile(build);
@@ -149,7 +149,7 @@ export function downloadPoe2BuildFile(build: Poe2Build): string {
       .replace(/[^A-Za-z0-9_-]+/g, '_')
       .replace(/^_+|_+$/g, '')
       .slice(0, 48) || 'poe2_build';
-  const filename = `${safeBase}.build`;
+  const filename = `${safeBase}.json`;
   const json = JSON.stringify(payload, null, 2);
 
   if (typeof document !== 'undefined' && typeof URL !== 'undefined') {

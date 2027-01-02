@@ -486,7 +486,7 @@ export function PassiveTreeView({
               <p className="mt-1.5 max-w-md text-sm text-[#969187]">
                 This build import did not include passive node coordinates or definitions. Include a{' '}
                 <span className="font-mono text-[#CFCBC1]">passives</span> or{' '}
-                <span className="font-mono text-[#CFCBC1]">passiveNodes</span> array in your BuildPlanner JSON to inspect, pan/zoom on Canvas, and preview node deltas in the Web Worker.
+                <span className="font-mono text-[#CFCBC1]">passiveNodes</span> array in a Path of Mastery JSON file to inspect, pan and zoom the canvas, and preview node deltas.
               </p>
             </div>
           ) : (

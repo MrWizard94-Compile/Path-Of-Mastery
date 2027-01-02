@@ -178,7 +178,7 @@ app.get('/api/auth/url', (req, res) => {
   if (!clientId || !clientSecret) {
     res.status(400).json({
       error:
-        'POE_CLIENT_ID & POE_CLIENT_SECRET are not configured in server environment variables. Configure them or import a PoE 2 BuildPlanner JSON file directly.',
+        'This server has no POE_CLIENT_ID or POE_CLIENT_SECRET. Grinding Gear Games is not accepting new OAuth applications. Import a Path of Mastery JSON file instead.',
     });
     return;
   }

@@ -220,7 +220,7 @@ export function OverviewView({
                   </>
                 )}
                 <span className="hidden text-[#525A70] sm:inline" aria-hidden="true">·</span>
-                <span className="hidden sm:inline">{build.source}</span>
+                <span className="hidden sm:inline">{build.source === 'BuildPlanner JSON' ? 'Path of Mastery JSON' : build.source}</span>
               </p>
             </div>
           </div>
@@ -237,7 +237,7 @@ export function OverviewView({
               ) : (
                 <Download className="h-4 w-4 text-[#F0C165]" aria-hidden="true" />
               )}
-              {exportedBuildFile ? 'Exported .build' : 'Export .build for PoE 2'}
+              {exportedBuildFile ? 'JSON saved' : 'Download JSON'}
             </button>
             <button
               type="button"

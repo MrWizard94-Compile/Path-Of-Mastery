@@ -1073,7 +1073,7 @@ test('Lv. 70 Blood Mage Showcase uses real 1.0.1 passive IDs, fires Crimson Powe
   assert.ok(metrics.ascendancyHooksApplied.some((h) => h.startsWith('Crimson Power')));
 });
 
-test('Two-way PoE 2 .build export/import round-trip and ?b= share link preserve passives, weapon sets, skills, items, and anoint', async () => {
+test('JSON export/import round-trip and ?b= share link preserve passives, weapon sets, skills, items, and anoint', async () => {
   const treePath = path.join(process.cwd(), 'public', 'game-data', 'poe2-passive-tree.json');
   const bundle = JSON.parse(fs.readFileSync(treePath, 'utf8')) as OfficialPassiveTreeBundle;
   const showcase = createBloodMageShowcaseBuild(bundle);

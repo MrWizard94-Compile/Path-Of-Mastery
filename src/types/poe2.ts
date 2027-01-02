@@ -167,7 +167,7 @@ export interface PassiveNode {
   classStartNames?: string[];
 }
 
-/** Official GGG PoE 2 Build Planner `.build` passive entry */
+/** Compact passive id stored in a Path of Mastery JSON file. Not a Grinding Gear Games format. */
 export interface BuildPlannerPassiveEntry {
   id: string;
   level_interval?: number;
@@ -287,7 +287,7 @@ export interface Poe2Build {
   items: PoeItem[];
   skills: SkillSetup[];
   passiveNodes: PassiveNode[];
-  /** Compact GGG `.build` passive selections (used for tiny persistence, sharing, and official tree hydration) */
+  /** Compact passive selections stored with a Path of Mastery JSON file. */
   passives?: BuildPlannerPassiveEntry[];
   /** Official passive tree patch tag when bound to the bundled GGG export (e.g. "1.0.1") */
   treePatchVersion?: string;

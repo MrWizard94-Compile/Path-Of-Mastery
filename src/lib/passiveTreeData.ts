@@ -137,7 +137,7 @@ export function materializeOfficialPassiveTree(
 }
 
 /**
- * Extracts compact GGG `.build` passive selections from a full `PassiveNode[]` array.
+ * Extracts compact passive ids from a full `PassiveNode[]` array for a Path of Mastery JSON file.
  */
 export function extractCompactPassives(passiveNodes: PassiveNode[]): BuildPlannerPassiveEntry[] {
   const out: BuildPlannerPassiveEntry[] = [];
